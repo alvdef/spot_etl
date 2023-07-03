@@ -1,1 +1,2 @@
-# spot
+instalar aws cli, poner claves
+
