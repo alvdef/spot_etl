@@ -2,36 +2,44 @@ import psycopg2.pool
 import logging
 
 
-class RDSRegionClient:
+class DBClient():
     """
     A class for interacting with an RDS database containing spot price data.
     """
        
-    def __init__(self, host: str, port: str, database: str, user: str, passwd: str) -> None:
+    def __init__(self, host: str, name:str, user: str, passwd: str) -> None:
         """
         Initializes a new RDSRegionClient object with the given connection parameters.
         
         Args:
         - host (str): The hostname of the RDS instance.
-        - port (str): The port number to use for the connection.
+        - port (int): The port number to use for the connection.
         - database (str): The name of the database to connect to.
         - user (str): The username to use for the connection.
         - passwd (str): The password to use for the connection.
         """
+        logging.info(f"Connecting to {host} as {user}...")
         
-        self.conn_pool = psycopg2.pool.SimpleConnectionPool(5, 34,
-            user=user, 
-            password=passwd,
-            host=host, 
-            port=port, 
-            database=database, 
-        )
+        try:
+            self.conn_pool = psycopg2.pool.SimpleConnectionPool(5, 34,
+                user=user,
+                password=passwd,
+                host=host,
+                dbname=name,
+            )
+            logging.info(f"Connected to database")
+            
+        except (psycopg2.Error, Exception) as e:
+            logging.error(f"Error connecting to database: {e}")
+            raise e
         
+    
     def __del__(self) -> None:
         """
         Closes all connections in the connection pool when the object is deleted.
         """
         self.conn_pool.closeall()
+        logging.info("Closed all connections")
     
     
     def insert_spot_array(self, spot_array: list) -> bool:
@@ -53,15 +61,23 @@ class RDSRegionClient:
         """
         insert_query = "INSERT INTO spot_prices (region, availability_zone, instance_type, product_description, spot_price, timestamp, retreival_timestamp) VALUES (%s, %s, %s, %s, %s, %s, %s)"
         
+        conn = None
         try:
             conn = self.conn_pool.getconn()
             cursor = conn.cursor()
             
             cursor.executemany(insert_query, spot_array)
             conn.commit()
+            logging.info(f"Inserted {len(spot_array)} rows")            
             
-            self.conn_pool.putconn(conn)
             return True
+            
         except (psycopg2.Error, Exception) as e:
             logging.error(f"Error inserting data: {e}")
             return False
+            
+        finally:
+            if conn is not None:     
+               self.conn_pool.putconn(conn)
+               logging.info(f"Returned connection to pool")
+

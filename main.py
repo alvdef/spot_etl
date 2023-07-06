@@ -1,3 +1,5 @@
+# nohup /bin/python3 main.py &
+
 import concurrent.futures
 import argparse
 from dotenv import load_dotenv
@@ -8,7 +10,6 @@ import data_storage as ds
 
 
 def insert_spot_prices(database: ds.DBClient, region: str, hours=1):
-    print(f"Inserting spot prices for {region}...")
     ec2_reg = dc.EC2RegionClient(region)
     spot_prices = ec2_reg.spot_prices(hours)
     
@@ -17,7 +18,6 @@ def insert_spot_prices(database: ds.DBClient, region: str, hours=1):
     
 
 def last_hour():
-    print('last hour')
     with concurrent.futures.ThreadPoolExecutor() as executor:
         futures = [executor.submit(insert_spot_prices, database, region) for region in regions]
         for future in concurrent.futures.as_completed(futures):
@@ -53,13 +53,10 @@ if __name__ == "__main__":
     db_password = os.getenv("DB_PASSWORD")
     db_name = os.getenv("DB_NAME")
     
-    print(f"Connecting to database at {db_host}...")
     database = ds.DBClient(str(db_host), str(db_name), str(db_user), str(db_password))
-    print("Connected to database")
     
     regions = ['eu-west-1']
     # regions = dc.get_regions()
-    print(f"Regions: {regions}")
     
     if args.days is not None:
         if isinstance(args.days, int):
