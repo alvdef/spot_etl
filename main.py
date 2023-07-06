@@ -25,6 +25,7 @@ def last_hour():
                 future.result()
             except Exception as e:
                 print(f"An error occurred: {e}")
+                exit(1)
 
 
 def last_days(days: int):
@@ -38,7 +39,7 @@ def last_days(days: int):
                 future.result()
             except Exception as e:
                 print(f"An error occurred: {e}")
-
+                exit(1)
 
 
 if __name__ == "__main__":
@@ -65,3 +66,5 @@ if __name__ == "__main__":
             raise ValueError("Invalid number of days")
     else:
         last_hour()
+
+    exit(0)

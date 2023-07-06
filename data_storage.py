@@ -31,7 +31,7 @@ class DBClient():
             
         except (psycopg2.Error, Exception) as e:
             logging.error(f"Error connecting to database: {e}")
-            raise e
+            exit(1)
         
     
     def __del__(self) -> None:
@@ -73,7 +73,7 @@ class DBClient():
             return True
             
         except (psycopg2.Error, Exception) as e:
-            logging.error(f"Error inserting data: {e}")
+            logging.error(f"Error inserting data on az {spot_array[0][1]}: {e}")
             return False
             
         finally:

@@ -90,7 +90,7 @@ class EC2RegionClient:
             
         except botocore.exceptions.NoRegionError:
             print(f"Region '{reg}' is not available. Please choose a different region.")
-            raise
+            exit(1)
 
 
     @property
