@@ -42,7 +42,7 @@ class DBClient():
         logging.info("Closed all connections")
     
     
-    def insert_spot_array(self, spot_array: list) -> bool:
+    def insert_spot_array(self, spot_array: list) -> int:
         """
         Inserts a list of spot price data into the database.
         
@@ -68,13 +68,14 @@ class DBClient():
             
             cursor.executemany(insert_query, spot_array)
             conn.commit()
-            logging.info(f"Inserted {len(spot_array)} rows")            
+            total_rows = cursor.rowcount
+            logging.info(f"Inserted {total_rows} rows")            
             
-            return True
+            return total_rows
             
         except (psycopg2.Error, Exception) as e:
-            logging.error(f"Error inserting data on az {spot_array[0][1]}: {e}")
-            return False
+            logging.error(f"Error inserting data: {e}")
+            return -1
             
         finally:
             if conn is not None:     
