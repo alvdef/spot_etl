@@ -1,5 +1,4 @@
-
-CREATE TABLE spot_prices (
+CREATE TABLE IF NOT EXISTS spot_prices (
     id SERIAL PRIMARY KEY,
     region VARCHAR(255) NOT NULL,
     availability_zone VARCHAR(255) NOT NULL,
@@ -15,4 +14,3 @@ CREATE TABLE spot_prices (
     CONSTRAINT spot_prices_price_timestamp_check CHECK (price_timestamp <= NOW()),
     CONSTRAINT spot_prices_retrieval_timestamp_check CHECK (retrieval_timestamp <= NOW())
 );
-
