@@ -46,19 +46,17 @@ class PostgresClient(Storage):
         self.log.info("Closed all connections")
         
     
-    def get_instance_os(self, availability_zone: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
+    def get_instance_os(self, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
         conn = None
-        region = availability_zone[:-1]
-        
         try:
             conn = self.conn_pool.getconn()
             cursor = conn.cursor()
             
-            check_file = os.path.join(os.path.dirname(__file__), "sql/get_instance_os.sql.sql")
-            cursor.execute(open(check_file, "r").read(), (region, availability_zone[-1], start_time, end_time))
+            check_file = os.path.join(os.path.dirname(__file__), "sql/get_instance_os.sql")
+            cursor.execute(open(check_file, "r").read(), (region, start_time, end_time))
             
             tuples = cursor.fetchall()
-            self.log.info(f"Retrieved {len(tuples)} prices from local \t({start_time} -- {end_time}) \tav_zone: {availability_zone}")
+            self.log.info(f"Retrieved {len(tuples)} prices from local \t({start_time} -- {end_time}) \tregion: {region}")
             return tuples
                                    
         except (psycopg2.Error, Exception) as e:
@@ -102,11 +100,49 @@ class PostgresClient(Storage):
 
 
 
-    # TODO: implementar
     def get_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
                    spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
                    retrieval_timestamp: 'tuple[datetime, datetime]' = None) -> 'list[tuple]':
-        pass
+        conn = None
+        try:
+            conn = self.conn_pool.getconn()
+            cursor = conn.cursor()
+            
+            query = "SELECT * FROM spot_prices WHERE 1=1"  # Start with a valid SQL query.
+
+            # Check each parameter and add corresponding conditions to the query.
+            if region:
+                query += f" AND region = '{region}'"
+            if av_zone:
+                query += f" AND av_zone = '{av_zone}'"
+            if instance_type:
+                query += f" AND instance_type = '{instance_type}'"
+            if product_description:
+                query += f" AND product_description = '{product_description}'"
+            if spot_price is not None:
+                query += f" AND spot_price = {spot_price}"
+            if price_timestamp:
+                start_time, end_time = price_timestamp
+                query += f" AND price_timestamp >= '{start_time}' AND price_timestamp < '{end_time}'"
+            if retrieval_timestamp:
+                start_time, end_time = retrieval_timestamp
+                query += f" AND retrieval_timestamp >= '{start_time}' AND retrieval_timestamp < '{end_time}'"
+
+            cursor.execute(query)
+            results = cursor.fetchall()
+            
+            return results
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error retrieving data: {e}", exc_info=True)
+            return None
+                
+        finally:
+            if conn is not None:     
+                self.conn_pool.putconn(conn)
+                self.log.debug(f"Returned connection to pool for region \"{region}\"")
+
+
       
     def check_table_exists(self, table: str) -> bool:
         """

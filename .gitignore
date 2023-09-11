@@ -1,4 +1,10 @@
-.env
+# FOLDERS
 /msc
-.vscode
+/logs
+/test_scripts
+/tests
 __pycache__
+
+# FILES
+.env
+.vscode

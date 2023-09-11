@@ -1,3 +1,6 @@
+export PYTHONPATH=/home/alvarodefrancisco/beca/spot
+
+/home/alvarodefrancisco/beca/spot_data
 
 se lanza en ec2, maquina vinculada con instancia rds.
 

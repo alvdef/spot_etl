@@ -30,12 +30,12 @@ class Storage():
         """
         pass
     
-    def get_instance_os(self, availability_zone: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
+    def get_instance_os(self, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
         """ Used to get the different combinations of instances/os for a given availability zone and time range.
         WARNING: start_time <= timestamp < end_time
         
         Args:
-            - availability_zone (str): The name of the availability zone to retrieve data for. Format: region-letter (e.g. us-east-1a)
+            - region (str): The name of the region to retrieve data for. Format: region-letter (e.g. us-east-1)
             - start_time (datetime): The start time of the time range to retrieve data for. (e.g. 2020-01-01 00:00:00)
             - end_time (datetime): The end time of the time range to retrieve data for. (e.g. 2020-01-01 00:00:00)
             

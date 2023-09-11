@@ -22,7 +22,6 @@ SELECT region, availability_zone, instance_type, product_description
 FROM spot_prices
 WHERE 
     region = %(region)s
-    AND availability_zone = %(availability_zone)s
     AND retrieval_timestamp >= %(start_time)s
     AND retrieval_timestamp < %(end_time)s
 GROUP BY instance_type, product_description;
