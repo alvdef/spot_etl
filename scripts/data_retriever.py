@@ -21,10 +21,11 @@ import os
 import pytz
 import logging
 from datetime import datetime
+import datetime as dt
 import pandas as pd
 
 from packages.data_collection import aws_data
-from packages.data_storage import local, postgres
+from packages.data_storage import local, postgres, storage
 
 # congigure logging
 logging.basicConfig(
@@ -38,7 +39,7 @@ logging.basicConfig(
 logger = logging.getLogger()
 
 
-def insert_spot_prices(storage, region: str, start_time=pytz.UTC) -> int:
+def insert_spot_prices(storage: storage.Storage, region: str, start_time=pytz.UTC) -> 'tuple[int, int]':
     """
     Inserts spot prices into the database for a given region and time period.
 
@@ -52,66 +53,60 @@ def insert_spot_prices(storage, region: str, start_time=pytz.UTC) -> int:
         int: The number of spot prices inserted into the database.
     """
     ec2_reg = aws_data.AWSRegionClient(region, logger)
-    spot_prices = ec2_reg.spot_prices(start_time)
+    spot_prices, num_new_prices = ec2_reg.spot_prices(start_time)
     
-    return storage.insert_price_array(region, spot_prices)
+    num_insertions = storage.insert_price_array(region, spot_prices)
+    num_az = len(ec2_reg.availability_zones)
+    num_it = len(ec2_reg.instance_types)
     
-    
-def last_hour(database: postgres.PostgresClient, regions: list) -> int:
-    """
-    Retrieves and inserts the latest spot prices into the database.
+    return region, num_insertions, num_new_prices, num_az, num_it
 
-    Parameters:
-        database (postgres.PostgresClient): The database client object.
-        regions (list): The list of AWS regions to retrieve spot prices for.
 
-    Returns:
-        int: The number of spot prices inserted into the database.
-    """
-    num_prices = 0
-    with concurrent.futures.ThreadPoolExecutor() as executor:
-        futures = [executor.submit(insert_spot_prices, database, region) for region in regions]
+def main(storage: storage.Storage, start_time: datetime=None, end_time: datetime=None) -> int:
+    
+    logger.info("Getting available AWS regions...")
+    regions = aws_data.get_regions()
+    # regions = ['us-east-1']
+    logger.info(f"Got the following regions: {regions}")
+    
+    if not start_time and not end_time:
+        start_time = datetime.now() - dt.timedelta(hours=1)
+        end_time = datetime.now()
+    
+    logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
+    try:
+        stats = {}
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            futures = []
+            for hour in pd.date_range(start=start_time, end=end_time, freq='H'):
+                futures += [executor.submit(insert_spot_prices, storage, region, hour) for region in regions]
+            
+            for future in concurrent.futures.as_completed(futures):
+                try:
+                    region, num_insertions, num_new_prices, num_az, num_it = future.result()
+                    if region not in stats:
+                        stats[region] = {'num_insertions': 0, 'num_new_prices': 0, 'num_az': num_az, 'num_instance_types': num_it}
+                    stats[region]['num_insertions'] += num_insertions
+                    stats[region]['num_new_prices'] += num_new_prices
+                    stats['total_insertions'] = stats['total_insertions'] + num_insertions if 'total_insertions' in stats else num_insertions
+                    stats['total_new_prices'] = stats['total_new_prices'] + num_new_prices if 'total_new_prices' in stats else num_new_prices
+
+                except Exception as e:
+                    logger.error(f"An error occurred in insert_spot_prices: {e}", exc_info=True)
+                    exit(1)
+                    
+        for region in regions:
+            stats[region]['start_time'] = start_time
+            stats[region]['end_time'] = end_time
+            stats[region]['region'] = region
+            storage.write_retrieval_log(stats[region])
         
-        for future in concurrent.futures.as_completed(futures):
-            try:
-                item_count = future.result()
-                num_prices += item_count
-                logger.info(f"{item_count} spot prices inserted into the database.")
-            except Exception as e:
-                logger.error(f"An error occurred: {e}", exc_info=True)
-                exit(1)
-                
-    return num_prices
-
-
-def last_days(database: postgres.PostgresClient, regions: list, start_time: datetime, end_time: datetime) -> int:
-    """
-    Retrieves and inserts spot prices for the last n days into the database.
-
-    Parameters:
-        database (postgres.PostgresClient): The database client object.
-        regions (list): The list of AWS regions to retrieve spot prices for.
-        days (int): The number of days to retrieve spot prices for.
-
-    Returns:
-        int: The number of spot prices inserted into the database.
-    """
-    num_prices = 0
-    with concurrent.futures.ThreadPoolExecutor() as executor:
-        futures = []
-        for hour in pd.date_range(start=start_time, end=end_time, freq='H'):
-            futures += [executor.submit(insert_spot_prices, database, region, hour) for region in regions]
-        
-        for future in concurrent.futures.as_completed(futures):
-            try:
-                item_count = future.result()
-                num_prices += item_count
-                logger.info(f"{item_count} spot prices inserted into the database.")
-            except Exception as e:
-                logger.error(f"An error occurred: {e}", exc_info=True)
-                exit(1)
-                
-    return num_prices
+        print(f"Retrieved {stats['total_insertions']} prices ({stats['total_new_prices']} new) from {start_time} to {end_time}")       
+        exit(0)
+    
+    except Exception as e:  
+        logger.error(f"An error occurred: {e}", exc_info=True)
+        exit(1)
 
 
 if __name__ == "__main__":
@@ -121,10 +116,10 @@ if __name__ == "__main__":
     parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.")
     parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
     parser.add_argument("-l", "--local", action="store_true", help="store data locally instead of in the database")
+    parser.add_argument("-p", "--profile", action="store_true", help="enable profiling")
     args = parser.parse_args()
-
+    
     if not args.local:
-        logger.info("Using database storage...")
         load_dotenv()
         rds_host = str(os.getenv('RDS_HOST'))
         user_name = str(os.getenv('USER_NAME'))
@@ -132,28 +127,14 @@ if __name__ == "__main__":
         db_name = str(os.getenv('DB_NAME'))
         storage = postgres.PostgresClient(rds_host, user_name, password, db_name, logger)
     else:
-        logger.info("Using local storage...")
-        storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data", logger)
-    
-    logger.info("Getting available AWS regions...")
-    regions = aws_data.get_regions()
-    # regions = ['us-east-1']
-    logger.info(f"Got the following regions: {regions}")
+        storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data_test", logger)
     
     # parses the dates. if no dates are given, the last hour function is used
     start_time, end_time = None, None
     if args.start and args.end:
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
-    elif args.end:
-        raise ValueError("Start time required if end time is given")
+        main(storage, start_time, end_time)    
+    # prices for the last hour are retrieved
     else:
-        start_time = datetime.now()
-        end_time = start_time         
-          
-    if start_time and end_time:  
-        last_days(storage, regions, start_time, end_time)    
-    else:
-        last_hour(storage, regions)
-        
-    exit(0)
+        main(storage)

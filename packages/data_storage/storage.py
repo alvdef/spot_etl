@@ -48,7 +48,6 @@ class Storage():
         """
         pass
     
-    
     def insert_price_array(self, region: str, price_array: list) -> int:
         """
         Inserts a list of spot price data into the database.
@@ -66,6 +65,24 @@ class Storage():
         
         Returns:
         - int: The number of rows inserted if the data was successfully inserted. None if an error occurred.
+        """
+        pass
+    
+    def write_retrieval_log(self, stats: dict) -> None:
+        """ Writes the retrieval statistics to the database relative to one region. This include a register for each region's number of insertions, 
+        new prices, availability zones and instance types. The log includes the starting and ending timestamp of the session.
+        
+        TODO: Normalize? num_az and num_instance_types are repeated for each region, do they change in time?
+        
+        Args:
+            - stats (dict): A dictionary containing the retrieval statistics. 
+                - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
+                - num_insertions (int): The number of rows inserted into the database.
+                - num_new_prices (int): The number of new spot prices inserted into the database.
+                - num_az (int): The number of availability zones in the region.
+                - num_instance_types (int): The number of instance types in the region.
+                - start_time (datetime): The start time of the retrieval.
+                - end_time (datetime): The end time of the retrieval.
         """
         pass
     

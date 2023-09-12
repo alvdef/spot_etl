@@ -75,7 +75,7 @@ class LocalStorage(Storage):
                 df = pd.read_csv(file_path)
                 df = df[(df['region'] == region) & (df['price_timestamp'] >= start_time) & (df['price_timestamp'] < end_time)]
                 
-                tuples |= set([tuple(x) for x in df[['region', 'availability_zone', 'instance_type', 'product_description', 'retrieval_timestamp']].to_numpy()])
+                tuples |= set([tuple(x) for x in df[['region', 'av_zone', 'instance_type', 'product_description', 'retrieval_timestamp']].to_numpy()])
         
         except Exception as e:
             self.logger.error(f"Error retrieving data: {e}", exc_info=True)
@@ -88,13 +88,13 @@ class LocalStorage(Storage):
     
     
     def insert_price_array(self, region: str, spot_array: list) -> int:
-        valid_rows = [self.cast_spot_tuple_format(spot_price) for spot_price in spot_array if self.cast_spot_tuple_format(spot_price)]
-
-        if not valid_rows:
+        spot_array = [self.cast_spot_tuple_format(spot_tuple) for spot_tuple in spot_array]
+        
+        if not spot_array:
             return 0
 
         try:
-            date_str = valid_rows[0][6].date().strftime('%Y-%m-%d')
+            date_str = spot_array[0][6].date().strftime('%Y-%m-%d')
             file_name = f"spot_{date_str}_{region}.csv"
             file_path = os.path.join(self.location, file_name)
 
@@ -103,17 +103,16 @@ class LocalStorage(Storage):
 
                 # Add column names if file is empty
                 if os.path.getsize(file_path) == 0:
-                    writer.writerow(['region', 'availability_zone', 'instance_type', 'product_description', 'spot_price', 'price_timestamp', 'retrieval_timestamp'])
+                    writer.writerow(['region', 'av_zone', 'instance_type', 'product_description', 'spot_price', 'price_timestamp', 'retrieval_timestamp'])
 
-                writer.writerows(valid_rows)
+                writer.writerows(spot_array)
 
-            self.logger.info(f"Inserted {len(valid_rows)} spot prices into file {file_name}")
-            return len(valid_rows)
+            self.logger.info(f"Inserted {len(spot_array)} spot prices into file {file_name}")
+            return len(spot_array)
         
         except Exception as e:
             self.logger.error(f"Error writing spot prices to file: {e}", exc_info=True)
             return None
-
         
         
     def get_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
@@ -141,7 +140,7 @@ class LocalStorage(Storage):
 
                     # filter the rows based on the search criteria
                     rows = filter(lambda r: (not region or r['region'] == region) and
-                                            (not av_zone or r['availability_zone'] == av_zone) and
+                                            (not av_zone or r['av_zone'] == av_zone) and
                                             (not instance_type or r['instance_type'] == instance_type) and
                                             (not product_description or r['product_description'] == product_description) and
                                             (not spot_price or float(r['spot_price']) == spot_price) and
@@ -149,7 +148,7 @@ class LocalStorage(Storage):
                                             (not retrieval_timestamp or retrieval_timestamp[0] <= datetime.strptime(r['retrieval_timestamp'], '%Y-%m-%d %H:%M:%S') < retrieval_timestamp[1]), reader)
 
                     # create the tuples
-                    tuples.extend((row['region'], row['availability_zone'], row['instance_type'], row['product_description'], float(row['spot_price']), datetime.strptime(row['price_timestamp'], '%Y-%m-%d %H:%M:%S'), datetime.strptime(row['retrieval_timestamp'], '%Y-%m-%d %H:%M:%S')) for row in rows)
+                    tuples.extend((row['region'], row['av_zone'], row['instance_type'], row['product_description'], float(row['spot_price']), datetime.strptime(row['price_timestamp'], '%Y-%m-%d %H:%M:%S'), datetime.strptime(row['retrieval_timestamp'], '%Y-%m-%d %H:%M:%S')) for row in rows)
 
         except Exception as e:
             self.logger.error(f"Error retrieving data: {e}", exc_info=True)
@@ -193,29 +192,17 @@ class LocalStorage(Storage):
         Returns:
         - bool: True if the tuple follows the specified format, False otherwise.
         """
-        expected_types = [str, str, str, str, float, datetime, datetime]
-
         try:
-            if len(spot_tuple) == len(expected_types):
-                # Validate region with regex
-                if re.match(r'^[a-zA-Z]{2}-[a-zA-Z]+-[0-9]+$', spot_tuple[0]) \
-                        and re.match(r'[a-zA-Z]', spot_tuple[1]) \
-                        and re.match(r'^[a-z][0-9]+\.[a-z0-9]+(\.[a-z]+)?[0-9]*$', spot_tuple[2]) \
-                        and re.match(r'^[a-zA-Z]+[/-]?[a-zA-Z]*$', spot_tuple[3]) \
-                        and spot_tuple[4] > 0 \
-                        and spot_tuple[5] <= datetime.now() \
-                        and spot_tuple[6] <= datetime.now() \
-                        and spot_tuple[5] <= spot_tuple[6]:
-                    
-                    spot_tuple = list(spot_tuple)
-                    spot_tuple[5] = datetime.strptime(spot_tuple[5], '%Y-%m-%d %H:%M:%S')
-                    spot_tuple[6] = datetime.strptime(spot_tuple[6], '%Y-%m-%d %H:%M:%S')
-                    
-                    return tuple(spot_tuple)
+            spot_tuple = list(spot_tuple)  # Convertir la tupla a lista
+            spot_tuple[5] = datetime.strptime(spot_tuple[5], '%Y-%m-%d %H:%M:%S')
+            spot_tuple[6] = datetime.strptime(spot_tuple[6], '%Y-%m-%d %H:%M:%S')
+
+            return tuple(spot_tuple)  # Convertir la lista modificada de nuevo a tupla
         
         except Exception as e:
             self.logger.warning(f"Invalid spot tuple format for tuple {spot_tuple}: {e}", exc_info=True)
             return False
+
 
 
     @staticmethod
@@ -248,3 +235,21 @@ class LocalStorage(Storage):
             patterns.append(pattern)
     
         return patterns
+    
+
+    def write_retrieval_log(self, stats: dict) -> None:
+        try:
+            file_name = f"retrieval_logs.csv"
+            file_path = os.path.join(self.location, file_name)
+            
+            with open(file_path, 'a', newline='') as f:
+                writer = csv.writer(f)
+
+                # Add column names if file is empty
+                if os.path.getsize(file_path) == 0:
+                    writer.writerow(['region', 'num_insertions', 'num_new_prices', 'num_az', 'num_instance_types', 'start_time', 'end_time'])
+
+                writer.writerow([stats['region'], stats['num_insertions'], stats['num_new_prices'], stats['num_az'], stats['num_instance_types'], stats['start_time'], stats['end_time']])
+            
+        except Exception as e:
+            self.logger.error(f"Error writing retrieval log: {e}", exc_info=True)

@@ -4,6 +4,7 @@ This module contains classes and functions for collecting data from AWS EC2 inst
 
 import boto3
 import botocore.exceptions
+import concurrent.futures
 import datetime as dt
 from datetime import datetime
 import json
@@ -58,7 +59,7 @@ class AWSRegionClient:
     
     FI = [
         # {'Name': 'supported-usage-class',   'Values': ['spot']},
-        # {'Name': 'instance-type',           'Values': ['c4.8xlarge']}
+        # {'Name': 'instance-type',           'Values': ['g3.16xlarge']}
     ]
 
     PD = [
@@ -160,7 +161,7 @@ class AWSRegionClient:
 
     
     
-    def spot_prices(self, start_time: datetime) -> list:
+    def spot_prices(self, start_time: datetime) -> 'tuple[list, int]':
         '''
         Returns a list with every spot price for the region.
         
@@ -170,20 +171,46 @@ class AWSRegionClient:
         Returns:
         - List of tuples containing the spot prices for the specified region.
         '''
-        self.start_time = datetime.now(start_time).replace(minute=0, second=0, microsecond=0)
-        self.end_time = start_time + dt.timedelta(hours=1)
+        self.new_prices = 0
+        self.start_time = start_time.replace(minute=0, second=0, microsecond=0)
+        self.end_time = self.start_time + dt.timedelta(hours=1)
         self.log.info(f"Getting prices for {self.region} from {self.start_time} to {self.end_time}")
 
         spot_prices = []
-        for it in self.instance_types:
-            for az in self.availability_zones:
-                for os in self.product_description:
-                    spot_prices.extend(self.__get_spot_info(self.ec2, az, it, os))
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            futures = []
+            for it in self.instance_types:
+                for az in self.availability_zones:
+                    ec2_client = boto3.client('ec2', region_name=self.region)
+                    future = executor.submit(self.__spot_prices_it, ec2_client, az, it)
+                    futures.append(future)
+                        
+            for future in concurrent.futures.as_completed(futures):
+                spot_prices.extend(future.result())
         
+        spot_prices = sum(spot_prices, [])
         self.log.info(f"Got {len(spot_prices)} prices for {self.region} from {self.start_time} to {self.end_time}")
         
-        return spot_prices
+        return spot_prices, self.new_prices
+    
 
+    def __spot_prices_it(self, ec2_client, az: str, it: str) -> list:
+        '''
+        Returns a list of spot instance prices for the given availability zone and time period.
+
+        Parameters:
+        - ec2_client: A boto3 EC2 client object.
+        - az: A string representing the availability zone.
+        - hours: An integer representing the time period in hours.
+
+        Returns:
+        - A list of dictionaries containing the spot instance prices for the given availability zone and time period.
+        '''
+        spot_prices = []
+        for os in self.product_description:
+            spot_prices.append(self.__get_spot_info(ec2_client, az, it, os))
+        
+        return spot_prices
 
     def __get_spot_info(self, ec2_client, az: str, instance_type: str, os: str) -> list:
         '''
@@ -234,6 +261,7 @@ class AWSRegionClient:
         # si tiene mas de dos precios, quitamos el ultimo (no es del periodo que queremos)
         # si tiene menos de dos precios, no hay precios para el periodo que queremos (tomamos el anterior)
         if (len(si_price) >= 2):
+            self.new_prices += len(si_price) - 1
             return si_price[:-1]
         else:
             return si_price
