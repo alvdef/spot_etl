@@ -32,32 +32,30 @@ def get_stats(storage: storage.Storage, region: str, start_time: datetime, end_t
     
     return parsed_data, region
 
-    
-def analyze_data(parsed_data: list, region: str) -> dict:
+# TODO: puedo devolver un dict o una lista 
+def analyze_data(parsed_data: list, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
     grouped_data = defaultdict(list)
     for entry in parsed_data:
         instance_type = entry[2]
-        os_type = entry[3]
+        prod_desc = entry[3]
         value = entry[4]
-        grouped_data[(instance_type, os_type)].append(value)
+        grouped_data[(instance_type, prod_desc)].append(value)
     
     aws_client = aws_data.AWSRegionClient(region)
-    price_stats = {}
+    price_stats = list()
     for group, values in grouped_data.items():
-        instance_type, os_type = group 
+        instance_type, prod_desc = group 
+        num_prices = len(values)
+        min = np.min(values)
+        max = np.max(values)
         mean = np.mean(values)
         median = np.median(values)
         quartiles = np.percentile(values, [25, 75])
         deciles = np.percentile(values, DECILE_PERCENTILES)
-        on_demand_price = aws_client.get_on_demand_price(region, instance_type, os_type)
+        on_demand_price = aws_client.get_on_demand_price(region, instance_type, prod_desc)
+        on_demand_spot = (on_demand_price / mean) - 1  # .9/.8 - 1 = 12.5% (rebaja de precio al usar spot)
         
-        price_stats[(region, instance_type, os_type)] = {
-            'mean': mean,
-            'median': median,
-            'quartiles': quartiles,
-            'deciles': deciles,
-            'on-demand-spot': (on_demand_price / mean) - 1  # .9/.8 - 1 = 12.5% (rebaja de precio al usar spot)
-        }
+        price_stats.append((region, instance_type, prod_desc, num_prices, on_demand_spot, min, max, mean, median, *quartiles, *deciles, start_time, end_time))            
 
     return price_stats
 
@@ -67,9 +65,9 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
     (complete)
 
     Args:
-        storage (str): The storage to check. Either "database" or "local".
-        start_time (datetime): The start time to check from.
-        end_time (datetime): The end time to check until.
+        - storage (str): The storage to check. Either "database" or "local".
+        - start_time (datetime): The start time to check from.
+        - end_time (datetime): The end time to check until.
 
     Returns:
         True if the calculations are completed successfully.
@@ -119,11 +117,11 @@ if __name__ == "__main__":
     if not args.local:
         logger.info("Using database storage...")
         load_dotenv()
-        rds_host = str(os.getenv('RDS_HOST'))
+        host = str(os.getenv('host'))
         user_name = str(os.getenv('USER_NAME'))
         password = str(os.getenv('PASSWORD'))
         db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(rds_host, user_name, password, db_name, logger)
+        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
         logger.info("Using local storage...")
         storage = local.LocalStorage(args.local, logger)
