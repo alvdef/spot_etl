@@ -99,7 +99,7 @@ def main(storage: storage.Storage, start_time: datetime=None, end_time: datetime
             stats[region]['start_time'] = start_time
             stats[region]['end_time'] = end_time
             stats[region]['region'] = region
-            storage.write_retrieval_log(stats[region])
+            storage.insert_retrieval_log(stats[region])
         
         print(f"Retrieved {stats['total_insertions']} prices ({stats['total_new_prices']} new) from {start_time} to {end_time}")       
         exit(0)
@@ -121,11 +121,11 @@ if __name__ == "__main__":
     
     if not args.local:
         load_dotenv()
-        rds_host = str(os.getenv('RDS_HOST'))
+        host = str(os.getenv('host'))
         user_name = str(os.getenv('USER_NAME'))
         password = str(os.getenv('PASSWORD'))
         db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(rds_host, user_name, password, db_name, logger)
+        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
         storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data_test", logger)
     
