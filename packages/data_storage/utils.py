@@ -1,4 +1,4 @@
-import pandas as pd
+from pandas import date_range
 from datetime import datetime
 
 def cast_spot_tuple_format(spot_tuple: tuple) -> bool:
@@ -45,16 +45,11 @@ def regex_filename(region: str, retrieval_timestamp: 'tuple[datetime, datetime]'
         return None
     
     base_pattern = r"spot_"
-    if region:
-        base_pattern += fr"_{region}"
-    else:
-        base_pattern += r"_.*"
-    
     patterns = []
     # para cada dia entre start y end creamos un patron regex (cada dia es un fichero)
-    for date in pd.date_range(start=start_time, end=end_time, freq='D'):
+    for date in date_range(start=start_time, end=end_time, freq='D'):
         date_str = date.date().strftime('%Y-%m-%d')
-        pattern = base_pattern + fr"_{date_str}" + r"\.csv$" # spot_region_date.csv
+        pattern = r"spot_" + fr"{date_str}" + fr"_{region}" r"\.csv$" # spot_region_date.csv
         patterns.append(pattern)
 
     return patterns
@@ -83,7 +78,7 @@ def create_log_message(tuples: list, region: str = None, av_zone: str = None, in
     if not tuples:
         return "No prices retrieved from local"
     else:
-        log_message = f"Retrieved {len(tuples)} prices from local"
+        log_message = f"Got {len(tuples)} prices "
         if region:
             log_message += f"\tregion: {region}"
         if av_zone:
@@ -94,41 +89,9 @@ def create_log_message(tuples: list, region: str = None, av_zone: str = None, in
             log_message += f"\tproduct_description: {product_description}"
         if spot_price:
             log_message += f"\tspot_price: {spot_price}"
-        if price_timestamp:
-            log_message += f"\tprice_timestamp: {price_timestamp}"
-        if retrieval_timestamp:
-            log_message += f"\tretrieval_timestamp: {retrieval_timestamp}"
+        if price_timestamp[0] and price_timestamp[1]:
+                log_message += f"\tprice_timestamp: {price_timestamp[0].strftime('%Y-%m-%d %H:%M:%S')} - {price_timestamp[1].strftime('%Y-%m-%d %H:%M:%S')}"
+        if retrieval_timestamp[0] and retrieval_timestamp[1]:
+            log_message += f"\tretrieval_timestamp: {retrieval_timestamp[0].strftime('%Y-%m-%d %H:%M:%S')} - {retrieval_timestamp[1].strftime('%Y-%m-%d %H:%M:%S')}"
+    
         return log_message
-    
-    
-"""
-    def get_instance_os(self, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
-        # al ser un set no se repiten los valores
-        tuples = set()               
-        try:
-            date_range = pd.date_range(start=start_time, end=end_time, freq='D')
-            
-            for date in date_range:
-                date_str = date.date().strftime('%Y-%m-%d')
-                file_name = f"spot_{date_str}_{region}.csv"
-                file_path = os.path.join(self.location, file_name)
-                
-                with open(file_path, 'r') as f:
-                    reader = csv.reader(f)
-                    for row in reader:
-                        if len(row) == 7:
-                            timestamp = datetime.strptime(row[6], '%Y-%m-%d %H:%M:%S')
-                            if row[0] == region and start_time <= timestamp < end_time:
-                                # (reg, az, instance_type, product_description, ret_timestamp)
-                                tuple = (row[0], row[1], row[2], row[3], row[6])
-                                tuples.add(tuple)
-        
-        except Exception as e:
-            self.logger.error(f"Error retrieving data: {e}", exc_info=True)
-            return None
-        
-        if tuples:
-            self.logger.info(f"Retrieved {len(tuples)} prices from local \t({start_time} -- {end_time}) \tregion: {region}")
-        
-        return list(tuples)
-    """

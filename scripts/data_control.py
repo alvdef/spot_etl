@@ -27,12 +27,12 @@ use local storage instead of a PostgreSQL database.
 """
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 import os
 from dotenv import load_dotenv
 import concurrent.futures
-import pandas as pd
+from pandas import date_range
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres
@@ -47,7 +47,7 @@ logging.basicConfig(
     )
 logger = logging.getLogger()
 
-REPORTS_DIR = '../logs/missing_data/' # un fichero por region
+REPORTS_DIR = './logs/missing_data' # un fichero por region
 
 
 def get_missing_spot_prices(records: 'list[tuple]', instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'set[tuple]':
@@ -97,8 +97,8 @@ def check_integrity(storage, region: str, start_time: datetime, end_time: dateti
         with concurrent.futures.ThreadPoolExecutor() as executor:
             # utiliza pandas para generar las horas entre start y end. son formato timestamp
             # sumamos 1 al pasarlo a storage para comprobar que existe un precio por cada hora para cada instancia, os...
-            for start in pd.date_range(start=start_time, end=end_time, freq='H'):
-                end = start + datetime.timedelta(hours=1)
+            for start in date_range(start=start_time, end=end_time, freq='H'):
+                end = start + timedelta(hours=1)
                 futures += [executor.submit(storage.get_instance_os, region, start, end)]
 
             missing_tuples = set()
@@ -112,22 +112,28 @@ def check_integrity(storage, region: str, start_time: datetime, end_time: dateti
         return False
 
 
-def print_result(missing_tuples, region):
+import os
+
+def write_missing_tuples_to_file(missing_tuples, region: str):
     """
-    Print the result of the integrity check for the given region.
+    Write the missing tuples to a file for the given region.
 
     Args:
         missing_tuples (list): A list of missing tuples.
         region (str): The region checked.
     """
     if missing_tuples:
-        logger.warning(f"{len(missing_tuples)} entries missing in {region}:")
-        logger.warning(f"{'Region':<20} {'Availability Zone':<20} {'Instance Type':<20} {'Product Description':<30} {'Timestamp':<30}")
-        for missing_tuple in missing_tuples:
-            logger.warning(f"{missing_tuple[0]:<20} {missing_tuple[1]:<20} {missing_tuple[2]:<20} {missing_tuple[3]:<30} {missing_tuple[4]:<30}")
+        filename = f"{REPORTS_DIR}/{region}.txt"
+        logger.warning(f"{len(missing_tuples)} entries missing in {region}. Writing to {filename}...")
+        
+        os.makedirs(os.path.dirname(filename), exist_ok=True) # create the directory if it doesn't exist
+        with open(filename, 'w') as f:
+            f.write(f"{'Region':<20} {'Availability Zone':<20} {'Instance Type':<20} {'Product Description':<30} {'Timestamp':<30}\n")
+            for missing_tuple in missing_tuples:
+                f.write(f"{missing_tuple[0]:<20} {missing_tuple[1]:<20} {missing_tuple[2]:<20} {missing_tuple[3]:<30} {missing_tuple[4]:<30}\n")
     else:
         logger.info(f"All data present in {region}")
-
+    
 
 def main(storage, start_time: datetime, end_time: datetime) -> bool:
     """
@@ -141,8 +147,8 @@ def main(storage, start_time: datetime, end_time: datetime) -> bool:
     Returns:
         True if the check completed successfully.
     """
-    # regions = aws_data.get_regions()
-    regions = ['ap-south-1']
+    regions = aws_data.get_regions()
+    # regions = ['ap-south-1']
     
     with concurrent.futures.ThreadPoolExecutor() as executor:
         # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
@@ -152,7 +158,7 @@ def main(storage, start_time: datetime, end_time: datetime) -> bool:
             try:
                 # obtenemos los datos que faltan y la region que se ha comprobado imprime el resultado
                 missing_tuples, region = future.result()
-                print_result(missing_tuples, region)
+                write_missing_tuples_to_file(missing_tuples, region)
 
             except Exception as e:
                 logger.error(f"An error occurred: {e}", exc_info=True)
@@ -171,7 +177,6 @@ if __name__ == "__main__":
     parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
     parser.add_argument("-l", "--local", action="store_true", help="check local storage instead of database")
     args = parser.parse_args()
-    logger.info(args)
 
     storage = None
     if not args.local:
@@ -184,7 +189,7 @@ if __name__ == "__main__":
         storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
         logger.info("Using local storage...")
-        storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data", logger)
+        storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data_test", logger)
         
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")

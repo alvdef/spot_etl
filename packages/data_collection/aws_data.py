@@ -5,8 +5,7 @@ This module contains classes and functions for collecting data from AWS EC2 inst
 import boto3
 import botocore.exceptions
 import concurrent.futures
-import datetime as dt
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 
 from ..empty_logger import empty_logger
@@ -141,7 +140,9 @@ class AWSRegionClient:
             ServiceCode='AmazonEC2',
             Filters=Filters,
         )
-
+        prices = []
+        # instance_details_dict = {}
+        
         for product in response['PriceList']:
             product = json.loads(product)
             instance_details = product['product']['attributes']
@@ -151,15 +152,27 @@ class AWSRegionClient:
             if instance_details['capacitystatus'] != 'UnusedCapacityReservation':
                 continue
             
-            self.log.info(f"Instance Type: {instance_details['instanceType']}")
-            self.log.info(f"Operating System: {instance_details['operatingSystem']}")
-            self.log.info(instance_details)
+            """
+            # Add instance_details to dictionary
+            if instance_details['instanceType'] not in instance_details_dict:
+                instance_details_dict[instance_details['instanceType']] = instance_details
+            # Compare instance_details with dictionary
+            else:
+                for key, value in instance_details.items():
+                    if value != instance_details_dict[instance_details['instanceType']][key] and key != 'instancesku':
+                        self.log.info(f"Difference found in {key}: {value} != {instance_details_dict[instance_details['instanceType']][key]}")
+            """
             
+            # TODO: que devuelvo? el precio de la primera dimension? el de todas? 
             price_dimensions = list(product['terms']['OnDemand'].values())[0]['priceDimensions']
             for price_dimension in price_dimensions.values():
-                self.log.info(f"Price Per Unit: {price_dimension['pricePerUnit']['USD']}")
-
-    
+                prices.append(float(price_dimension['pricePerUnit']['USD']))
+        
+        if not prices:
+            self.log.error(f"No prices available for {instance_type} - {product_description} in {self.region}")
+            return None
+            # raise ValueError(f"No prices available for {instance_type} - {product_description} in {self.region}")
+        return min(prices)
     
     def spot_prices(self, start_time: datetime) -> 'tuple[list, int]':
         '''
@@ -173,7 +186,7 @@ class AWSRegionClient:
         '''
         self.new_prices = 0
         self.start_time = start_time.replace(minute=0, second=0, microsecond=0)
-        self.end_time = self.start_time + dt.timedelta(hours=1)
+        self.end_time = self.start_time + timedelta(hours=1)
         self.log.info(f"Getting prices for {self.region} from {self.start_time} to {self.end_time}")
 
         spot_prices = []

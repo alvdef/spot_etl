@@ -4,7 +4,6 @@ import os
 
 from .storage import Storage
 from ..empty_logger import empty_logger
-from .utils import stats_to_tuple
 
 class PostgresClient(Storage):
     """

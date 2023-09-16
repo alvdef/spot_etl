@@ -19,7 +19,6 @@ CREATE TABLE IF NOT EXISTS price_stats (
     d7 FLOAT CHECK (d7 > 0),
     d8 FLOAT CHECK (d8 > 0),
     d9 FLOAT CHECK (d9 > 0),
-    d10 FLOAT CHECK (d10 > 0),
     start_time TIMESTAMP,
     end_time TIMESTAMP,
 

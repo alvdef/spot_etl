@@ -20,9 +20,8 @@ from dotenv import load_dotenv
 import os
 import pytz
 import logging
-from datetime import datetime
-import datetime as dt
-import pandas as pd
+from datetime import datetime, timedelta
+from pandas import date_range
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
@@ -69,16 +68,17 @@ def main(storage: storage.Storage, start_time: datetime=None, end_time: datetime
     # regions = ['us-east-1']
     logger.info(f"Got the following regions: {regions}")
     
-    if not start_time and not end_time:
-        start_time = datetime.now() - dt.timedelta(hours=1)
-        end_time = datetime.now()
+    if not start_time:
+        start_time = datetime.now() - timedelta(hours=1)
+    
+    end_time = datetime.now()
     
     logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
     try:
         stats = {}
         with concurrent.futures.ThreadPoolExecutor() as executor:
             futures = []
-            for hour in pd.date_range(start=start_time, end=end_time, freq='H'):
+            for hour in date_range(start=start_time, end=end_time, freq='H'):
                 futures += [executor.submit(insert_spot_prices, storage, region, hour) for region in regions]
             
             for future in concurrent.futures.as_completed(futures):
