@@ -16,7 +16,6 @@ Attributes:
 
 import concurrent.futures
 import argparse
-from dotenv import load_dotenv
 import os
 import pytz
 import logging
@@ -43,13 +42,33 @@ def insert_spot_prices(storage: storage.Storage, region: str, start_time=pytz.UT
     Inserts spot prices into the database for a given region and time period.
 
     Parameters:
-        logger (logging.Logger): The logger object.
-        storage (postgres.PostgresClient or local.LocalStorage): The storage client object.
-        region (str): The AWS region to retrieve spot prices for.
-        hours (int, optional): The number of hours to retrieve spot prices for. Defaults to 1.
+    - logger (logging.Logger): The logger object.
+    - storage (postgres.PostgresClient or local.LocalStorage): The storage client object.
+    - region (str): The AWS region to retrieve spot prices for.
+    - hours (int, optional): The number of hours to retrieve spot prices for. Defaults to 1.
 
     Returns:
-        int: The number of spot prices inserted into the database.
+    - int: The number of spot prices inserted into the database.
+    """
+    ec2_reg = aws_data.AWSRegionClient(region, logger)
+    spot_prices, num_new_prices = ec2_reg.spot_prices(start_time)
+    
+    num_insertions = storage.insert_price_array(region, spot_prices)
+    num_az = len(ec2_reg.availability_zones)
+    num_it = len(ec2_reg.instance_types)
+    
+    return region, num_insertions, num_new_prices, num_az, num_it
+
+def insert_spot_prices(region: str, start_time=pytz.UTC) -> 'tuple[int, int]':
+    """
+    Inserts spot prices into the database for a given region and time period.
+
+    Parameters:
+    - region (str): The AWS region to retrieve spot prices for.
+    - hours (int, optional): The number of hours to retrieve spot prices for. Defaults to 1.
+
+    Returns:
+    - int: The number of spot prices inserted into the database.
     """
     ec2_reg = aws_data.AWSRegionClient(region, logger)
     spot_prices, num_new_prices = ec2_reg.spot_prices(start_time)
@@ -61,17 +80,16 @@ def insert_spot_prices(storage: storage.Storage, region: str, start_time=pytz.UT
     return region, num_insertions, num_new_prices, num_az, num_it
 
 
-def main(storage: storage.Storage, start_time: datetime=None, end_time: datetime=None) -> int:
+def main(storage: storage.Storage, start_time: datetime or bool, end_time: datetime or bool) -> int:
     
     logger.info("Getting available AWS regions...")
     regions = aws_data.get_regions()
-    # regions = ['us-east-1']
+    regions = ['us-east-2']
     logger.info(f"Got the following regions: {regions}")
     
-    if not start_time:
+    if not start_time and not end_time:
         start_time = datetime.now() - timedelta(hours=1)
-    
-    end_time = datetime.now()
+        end_time = datetime.now()
     
     logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
     try:
@@ -96,8 +114,7 @@ def main(storage: storage.Storage, start_time: datetime=None, end_time: datetime
                     exit(1)
                     
         for region in regions:
-            stats[region]['start_time'] = start_time
-            stats[region]['end_time'] = end_time
+            stats[region]['timestamp'] = pytz.UTC
             stats[region]['region'] = region
             storage.insert_retrieval_log(stats[region])
         
@@ -115,11 +132,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.")
     parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
-    parser.add_argument("-l", "--local", action="store_true", help="store data locally instead of in the database")
-    parser.add_argument("-p", "--profile", action="store_true", help="enable profiling")
+    parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
     
     if not args.local:
+        from dotenv import load_dotenv
         load_dotenv()
         host = str(os.getenv('host'))
         user_name = str(os.getenv('USER_NAME'))
@@ -127,14 +144,23 @@ if __name__ == "__main__":
         db_name = str(os.getenv('DB_NAME'))
         storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
-        storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data_test", logger)
+        storage = local.LocalStorage(args.local, logger)
     
     # parses the dates. if no dates are given, the last hour function is used
     start_time, end_time = None, None
-    if args.start and args.end:
+    if args.start:
+        # 
+        if not args.end:
+            args.end = datetime.now()
+  
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
-        main(storage, start_time, end_time)    
+        main(storage, start_time, end_time)
+    
     # prices for the last hour are retrieved
+    if not args.start and not args.end:
+        main(storage, False, False)
+    
     else:
-        main(storage)
+        logger.error("Start time must be provided if end time is provided")
+        exit(1)
