@@ -1,41 +1,12 @@
-"""
-This module collects spot price data from AWS and ensures that there is a spot price for each instance type in each availability zone 
-for every hour in the specified time range. If any spot price is missing, it is recorded in a CSV file for further analysis.
-
-The module uses the `aws_data` package to collect the spot price data from AWS. It then uses the `local` and `postgres` packages to 
-store the data locally or in a PostgreSQL database, respectively.
-
-The `check_integrity` function is the main function that checks the integrity of the spot price data. It takes a storage object, a 
-region, a start time, and an end time as input. It uses the `aws_data` package to get the availability zones, instance types, and 
-product descriptions for the specified region. It then uses the `storage` object to get the spot price data for each availability zone 
-and hour in the specified time range. Finally, it checks if there is a spot price for each instance type in each availability zone for 
-every hour in the specified time range. If any spot price is missing, it is recorded in a set.
-
-The `get_missing_spot_prices` function is a helper function that takes a list of futures, an instance type, and a product description 
-as input. It uses the futures to get the spot price data for each availability zone and hour in the specified time range. It then checks 
-if there is a spot price for the specified instance type and product description in each availability zone for every hour in the specified 
-time range. If any spot price is missing, it is recorded in a set.
-
-The `print_result` function takes a set of missing tuples and a region as input and prints the missing spot prices for that region.
-
-The `main` function is the entry point of the module. It takes a storage object, a start time, and an end time as input. It uses the 
-`aws_data` package to get the regions for which to check the integrity of the spot price data. It then uses the `concurrent.futures` 
-module to run the `check_integrity` function for each region in parallel. Finally, it prints the missing spot prices for each region.
-
-The module can be run from the command line using the `start` and `end` arguments to specify the time range and the `local` argument to 
-use local storage instead of a PostgreSQL database.
-"""
-
 import argparse
 from datetime import datetime, timedelta
 import logging
 import os
-from dotenv import load_dotenv
 import concurrent.futures
 from pandas import date_range
 
 from packages.data_collection import aws_data
-from packages.data_storage import local, postgres
+from packages.data_storage import local, postgres, storage
 
 logging.basicConfig(
         level=logging.INFO,
@@ -47,12 +18,11 @@ logging.basicConfig(
     )
 logger = logging.getLogger()
 
-REPORTS_DIR = './logs/missing_data' # un fichero por region
 
-
-def get_missing_spot_prices(records: 'list[tuple]', instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'set[tuple]':
+def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'list[str]', instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'set[tuple]':
     """
-    Given a list of saved records, a list of instance types, and a list of product descriptions, return a set of missing tuples.
+    Given a list of saved records, a list of instance types, and a list of product descriptions, 
+    return a set of missing tuples.
 
     Args:
         - records (list[tuple]): A list of saved records.
@@ -63,17 +33,33 @@ def get_missing_spot_prices(records: 'list[tuple]', instance_types: 'list[str]',
         - set[tuple]: A set of missing tuples.
     """
     if not records:
-        return set()
+        return set(), {'region': None, 'on_storage': 0, 'num_combos': 0, 'num_missing_combos': 0, 'num_duplicates': 0}
     
+    # Get the retrieval timestamp and region from the first record
     retreival_timestamp = records[0][4]
     region = records[0][0]
-    az = records[0][1]
     
-    existing_tuples = {(region, az, record[2], record[3], retreival_timestamp) for record in records}
-    all_tuples = {(region, az, instance_type, prod_desc, retreival_timestamp) for instance_type in instance_types for prod_desc in product_descriptions}
+    # Create a set of existing tuples from the records
+    existing_tuples = {(region, record[1], record[2], record[3], retreival_timestamp) for record in records}
+    
+    # Create a set of all possible tuples
+    all_tuples = {(region, availability_zone[-1], instance_type, product_description, retreival_timestamp) 
+                  for instance_type in instance_types 
+                  for product_description in product_descriptions 
+                  for availability_zone in availability_zones}
+    
+    # Get the set of missing tuples by subtracting the existing tuples from the set of all tuples
     missing_tuples = all_tuples - existing_tuples
     
-    return missing_tuples
+    stats = {
+        'region': region,
+        'on_storage': len(records),
+        'num_combos': len(all_tuples),
+        'num_missing_combos': len(missing_tuples),
+        'num_duplicates': len(records) - len(all_tuples.intersection(existing_tuples)),
+    }
+    
+    return missing_tuples, stats
 
 
 
@@ -101,41 +87,21 @@ def check_integrity(storage, region: str, start_time: datetime, end_time: dateti
                 end = start + timedelta(hours=1)
                 futures += [executor.submit(storage.get_instance_os, region, start, end)]
 
-            missing_tuples = set()
+            all_missing_tuples = set()
             for future in concurrent.futures.as_completed(futures):
-                missing_tuples.update(get_missing_spot_prices(future.result(), aws_client.instance_types, aws_client.product_description))
-                            
-        return missing_tuples, region
+                missing_tuples, stats = get_missing_spot_prices_hour(future.result(), 
+                    aws_client.availability_zones, aws_client.instance_types, aws_client.product_description)
+                
+                all_missing_tuples.update(missing_tuples)
+
+        return all_missing_tuples, region
                 
     except Exception as e:
         logger.error(f"An error occurred: {e}", exc_info=True)
         return False
 
 
-import os
-
-def write_missing_tuples_to_file(missing_tuples, region: str):
-    """
-    Write the missing tuples to a file for the given region.
-
-    Args:
-        missing_tuples (list): A list of missing tuples.
-        region (str): The region checked.
-    """
-    if missing_tuples:
-        filename = f"{REPORTS_DIR}/{region}.txt"
-        logger.warning(f"{len(missing_tuples)} entries missing in {region}. Writing to {filename}...")
-        
-        os.makedirs(os.path.dirname(filename), exist_ok=True) # create the directory if it doesn't exist
-        with open(filename, 'w') as f:
-            f.write(f"{'Region':<20} {'Availability Zone':<20} {'Instance Type':<20} {'Product Description':<30} {'Timestamp':<30}\n")
-            for missing_tuple in missing_tuples:
-                f.write(f"{missing_tuple[0]:<20} {missing_tuple[1]:<20} {missing_tuple[2]:<20} {missing_tuple[3]:<30} {missing_tuple[4]:<30}\n")
-    else:
-        logger.info(f"All data present in {region}")
-    
-
-def main(storage, start_time: datetime, end_time: datetime) -> bool:
+def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> bool:
     """
     Check the integrity of the data in the given storage between the given start and end times.
 
@@ -148,7 +114,9 @@ def main(storage, start_time: datetime, end_time: datetime) -> bool:
         True if the check completed successfully.
     """
     regions = aws_data.get_regions()
-    # regions = ['ap-south-1']
+    regions = ['us-east-1']
+    logger.info(f"Got the following regions: {regions}")
+    
     
     with concurrent.futures.ThreadPoolExecutor() as executor:
         # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
@@ -158,7 +126,7 @@ def main(storage, start_time: datetime, end_time: datetime) -> bool:
             try:
                 # obtenemos los datos que faltan y la region que se ha comprobado imprime el resultado
                 missing_tuples, region = future.result()
-                write_missing_tuples_to_file(missing_tuples, region)
+                storage.insert_missing_tuples(region, missing_tuples)
 
             except Exception as e:
                 logger.error(f"An error occurred: {e}", exc_info=True)
@@ -175,11 +143,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH")
     parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
-    parser.add_argument("-l", "--local", action="store_true", help="check local storage instead of database")
+    parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
 
     storage = None
     if not args.local:
+        from dotenv import load_dotenv
         logger.info("Using database storage...")
         load_dotenv()
         host = str(os.getenv('host'))
@@ -189,7 +158,7 @@ if __name__ == "__main__":
         storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
         logger.info("Using local storage...")
-        storage = local.LocalStorage("/home/alvarodefrancisco/beca/spot_data_test", logger)
+        storage = local.LocalStorage(args.local, logger)
         
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")

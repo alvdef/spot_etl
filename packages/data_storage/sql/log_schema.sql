@@ -1,7 +1,6 @@
 CREATE TABLE IF NOT EXISTS retrieval_logs (
     region VARCHAR(255),
-    num_insertions INTEGER,
-    num_new_prices INTEGER,
+    num_prices INTEGER,
     num_av_zones INTEGER,
     num_instance_types INTEGER,
     start_time TIMESTAMP,

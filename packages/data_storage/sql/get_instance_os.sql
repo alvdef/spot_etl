@@ -11,17 +11,17 @@ Input:
 
 Output:
 - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
-- availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
+- av_zone (str): The availability zone where the spot price was observed. (e.g. a)
 - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
 - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
 - spot_price (float): The spot price observed. (e.g. 0.012345)
 - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
 - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)*/
 
-SELECT region, availability_zone, instance_type, product_description
+SELECT region, av_zone, instance_type, product_description, retrieval_timestamp
 FROM spot_prices
 WHERE 
     region = %(region)s
     AND retrieval_timestamp >= %(start_time)s
     AND retrieval_timestamp < %(end_time)s
-GROUP BY instance_type, product_description;
+GROUP BY region, av_zone, instance_type, product_description;

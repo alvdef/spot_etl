@@ -10,7 +10,7 @@ class PostgresClient(Storage):
     A class for interacting with postgresql containing spot price data.
     """
        
-    def __init__(self, host: str, user_name: str, password: str, db_name: str, logger = empty_logger) -> None:
+    def __init__(self, host: str, user: str, password: str, dbname: str, logger = empty_logger) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
         
@@ -22,35 +22,21 @@ class PostgresClient(Storage):
             logger: An instance of a logger object to use for logging.
         """
         self.log = logger
-        self.log.info(f"Using database storage... Connecting to {host} as {user_name}...")
-               
-        try:
-            self.conn_pool = psycopg2.pool.SimpleConnectionPool(5, 34,
-                user=user_name,
-                password=password,
-                host=host,
-                dbname=db_name,
-            )
-            self.log.info(f"Connected to database")
-            
-        except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error connecting to database: {e}", exc_info=True)
-            exit(1)
+        try: 
+            self.conn = DatabaseManager.get_connection(host, user, password, dbname)
+            self.log.info(f"Got pool connection for {self.conn_params['host']}, {self.conn_params['user']}")
+        except:
+            self.log.error(f"Error getting pool connection from the database")
+            self.conn = None
         
-    
-    def __del__(self) -> None:
-        """
-        Closes all connections in the connection pool when the object is deleted.
-        """
-        self.conn_pool.closeall()
-        self.log.info("Closed all connections")
         
-    
+    def __del__(self):
+        DatabaseManager.release_connection(self.conn)
+        
+        
     def get_instance_os(self, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
-        conn = None
         try:
-            conn = self.conn_pool.getconn()
-            cursor = conn.cursor()
+            cursor = self.conn.cursor()
             
             check_file = os.path.join(os.path.dirname(__file__), "sql/get_instance_os.sql")
             cursor.execute(open(check_file, "r").read(), (region, start_time, end_time))
@@ -62,20 +48,13 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error retreiving data: {e}", exc_info=True)
             return None
-            
-        finally:
-            if conn:
-                self.conn_pool.putconn(conn)
-                self.log.debug("Returned connection to pool")
-                
+                    
 
     def get_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
                    spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
                    retrieval_timestamp: 'tuple[datetime, datetime]' = None) -> 'list[tuple]':
-        conn = None
         try:
-            conn = self.conn_pool.getconn()
-            cursor = conn.cursor()
+            cursor = self.conn.cursor()
             
             query = "SELECT * FROM spot_prices WHERE 1=1"  # Start with a valid SQL query.
 
@@ -105,19 +84,30 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error retrieving data: {e}", exc_info=True)
             return None
-                
-        finally:
-            if conn is not None:     
-                self.conn_pool.putconn(conn)
-                self.log.debug(f"Returned connection to pool for region \"{region}\"")
+        
 
-           
+    def insert_missing_prices(self, region: str, prices: 'list[tuple]') -> int:
+        try:
+            cursor = self.conn.cursor()
+            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_missing.sql")
+            
+            cursor.executemany(open(insert_file, "r").read(), prices)
+            
+            self.conn.commit()
+            total_rows = cursor.rowcount
+            self.log.info(f"Inserted {total_rows} missing prices into the database for region \"{region}\"")
+            
+            return total_rows
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error inserting data: {e}", exc_info=True)
+            return None
+                  
     
     def insert_price_array(self, region: str, spot_array: 'list[tuple]') -> int:
-        conn = None
         try:
-            conn = self.conn_pool.getconn()
-            cursor = conn.cursor()
+            cursor = self.conn.cursor()
             
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_array.sql")
             schema_file = os.path.join(os.path.dirname(__file__), "sql/price_schema.sql")
@@ -127,7 +117,7 @@ class PostgresClient(Storage):
             
             cursor.executemany(open(insert_file, "r").read(), spot_array)
             
-            conn.commit()
+            self.conn.commit()
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} rows into the database for region \"{region}\"")
             
@@ -137,17 +127,10 @@ class PostgresClient(Storage):
             self.log.error(f"Error inserting data: {e}", exc_info=True)
             return None
             
-        finally:
-            if conn is not None:     
-               self.conn_pool.putconn(conn)
-               self.log.debug(f"Returned connection to pool for region \"{region}\"")
-               
-    
+              
     def insert_price_stats(self, stats: 'list[tuple]') -> int:
-        conn = None
         try:
-            conn = self.conn_pool.getconn()
-            cursor = conn.cursor()
+            cursor = self.conn.cursor()
             
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_price_stats.sql")
             schema_file = os.path.join(os.path.dirname(__file__), "sql/stats_schema.sql")
@@ -157,7 +140,7 @@ class PostgresClient(Storage):
             
             cursor.executemany(open(insert_file, "r").read(), stats)
             
-            conn.commit()
+            self.conn.commit()
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} stats.")
             
@@ -166,18 +149,12 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error inserting data: {e}", exc_info=True)
             return None
-            
-        finally:
-            if conn is not None:     
-               self.conn_pool.putconn(conn)
-               self.log.debug(f"Returned connection to pool\"")
 
-                
+
+    # TODO: add start, end
     def insert_retrieval_log(self, log: dict) -> None:
-        conn = None
         try:
-            conn = self.conn_pool.getconn()
-            cursor = conn.cursor()
+            cursor = self.conn.cursor()
 
             schema_file = os.path.join(os.path.dirname(__file__), "sql/log_schema.sql")
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_log.sql")
@@ -192,11 +169,21 @@ class PostgresClient(Storage):
                 log['start_time'],
                 log['end_time']
             ))
-            conn.commit()
+            self.conn.commit()
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error inserting data: {e}", exc_info=True)
+      
+        
+class DatabaseManager:
+    _pool = None
 
-        finally:
-            if conn is not None:
-                self.conn_pool.putconn(conn)
+    @classmethod
+    def get_connection(cls, host: str, user: str, password: str, dbname: str):
+        if cls._pool is None:
+            cls._pool = psycopg2.pool.SimpleConnectionPool(5, 35, host, user, password, dbname)
+        return cls._pool.getconn()
+
+    @classmethod
+    def release_connection(cls, conn):
+        cls._pool.putconn(conn)

@@ -24,6 +24,3 @@ class EmptyLogger:
     def exception(self, *args, **kwargs):
         pass
 
-""" An object that does nothing. Prevents the need to check for None.
-"""
-empty_logger = EmptyLogger()

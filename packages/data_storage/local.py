@@ -41,12 +41,16 @@ class LocalStorage(Storage):
                 file_path = os.path.join(self.location, file_name)
                 
                 df = pd.read_csv(file_path, parse_dates=['price_timestamp', 'retrieval_timestamp'])
-                df = df[(df['region'] == region) & (df['price_timestamp'] >= start_time) & (df['price_timestamp'] < end_time)]
+                df = df[(df['region'] == region) & (df['retrieval_timestamp'] >= start_time) & (df['retrieval_timestamp'] < end_time)]
                 
                 tuples |= set([tuple(x) for x in df[['region', 'av_zone', 'instance_type', 'product_description', 'retrieval_timestamp']].to_numpy()])
         
+        except FileNotFoundError as e:
+            self.log.warning(f"File not found in get_instance_os({region}, {start_time}, {end_time})")
+            return list()
+        
         except Exception as e:
-            self.log.error(f"Error retrieving data: {e}", exc_info=True)
+            self.log.error(f"Error in get_instance_os({region}, {start_time}, {end_time}): {e}", exc_info=True)
             return None
         
         if tuples:
@@ -89,14 +93,18 @@ class LocalStorage(Storage):
                         df = df[(df['retrieval_timestamp'] >= retrieval_timestamp[0]) & (df['retrieval_timestamp'] < retrieval_timestamp[1])]                        
                     
                     tuples |= set([tuple(x) for x in df[['region', 'av_zone', 'instance_type', 'product_description', 'spot_price', 'price_timestamp', 'retrieval_timestamp']].to_numpy()])
+        
+        except FileNotFoundError as e:
+            self.log.warning(f"File not found in get_prices(...)")
+            return list()
 
         except Exception as e:
-            self.log.error(f"Error retrieving data: {e}", exc_info=True)
+            self.log.error(f"Error in get_prices({region}): {e}", exc_info=True)
             return None
         
         self.log.info(create_log_message(tuples, region, av_zone, instance_type, product_description, spot_price, price_timestamp, retrieval_timestamp))        
             
-        return tuples
+        return list(tuples)
     
     
     def insert_price_array(self, region: str, spot_array: list) -> int:
@@ -123,7 +131,7 @@ class LocalStorage(Storage):
             return len(spot_array)
         
         except Exception as e:
-            self.log.error(f"Error writing spot prices to file: {e}", exc_info=True)
+            self.log.error(f"Error in insert_price_array({region}): {e}", exc_info=True)
             return None
         
         
@@ -146,11 +154,11 @@ class LocalStorage(Storage):
             return length
         
         except Exception as e:
-            self.log.error(f"Error writing spot prices to file: {e}", exc_info=True)
+            self.log.error(f"Error writing stats: {e}", exc_info=True)
             return None
     
     
-    def insert_retrieval_log(self, log: dict) -> None:
+    def insert_retrieval_log(self, log: dict, start_time: datetime, end_time: datetime) -> None:
         try:
             file_name = f"retrieval_logs.csv"
             file_path = os.path.join(self.location, file_name)
@@ -160,9 +168,27 @@ class LocalStorage(Storage):
 
                 # Add column names if file is empty
                 if os.path.getsize(file_path) == 0:
-                    writer.writerow(['region', 'num_insertions', 'num_new_prices', 'num_az', 'num_instance_types', 'start_time', 'end_time'])
+                    writer.writerow(['region', 'num_prices', 'num_az', 'num_it', 'start_time', 'end_time'])
 
-                writer.writerow([log['region'], log['num_insertions'], log['num_new_prices'], log['num_az'], log['num_instance_types'], log['start_time'], log['end_time']])
+                writer.writerow([log['region'], log['num_prices'], log['num_az'], log['num_it'], start_time, end_time])
+                        
+        except Exception as e:
+            self.log.error(f"Error writing retrieval log: {e}", exc_info=True)
+
+
+    def insert_missing_tuples(self, region: str, tuples: 'list[tuple]') -> int:
+        try:
+            file_name = f"missing_{region}.csv"
+            file_path = os.path.join(self.location, file_name)
+            
+            with open(file_path, 'a', newline='') as f:
+                writer = csv.writer(f)
+
+                # Add column names if file is empty
+                if os.path.getsize(file_path) == 0:
+                    writer.writerow(['region', 'av_zone', 'instance_type', 'product_description', 'retrieval_timestamp'])
+
+                writer.writerows(tuples)
                         
         except Exception as e:
             self.log.error(f"Error writing retrieval log: {e}", exc_info=True)
