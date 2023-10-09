@@ -24,9 +24,6 @@ logging.basicConfig(
 logger = logging.getLogger()
 
 
-# stats: dict de value la tupla y valor de mediana, media, cuartiles, deciles
-# (reg, it, os, start, end) -> (mean, median, (q1, q2, q3), deciles) 
-
 def get_stats(storage: storage.Storage, region: str, start_time: datetime, end_time: datetime) -> 'tuple[dict, str]':
     """
     Retrieves data from a specified region and time range, and returns parsed data and region name.
@@ -96,8 +93,9 @@ def analyze_data(parsed_data: list, region: str, start_time: datetime, end_time:
         median = np.median(values)
         quartiles = np.percentile(values, [25, 75])
         deciles = np.percentile(values, DECILE_PERCENTILES)
-        on_demand_price = aws_client.on_demand_price(region, instance_type, prod_desc)
-        on_demand_spot = (on_demand_price / mean) - 1  # .9/.8 - 1 = 12.5% (rebaja de precio al usar spot)
+        #on_demand_price = aws_client.on_demand_price(region, instance_type, prod_desc)
+        #on_demand_spot = (on_demand_price / mean) - 1  # .9/.8 - 1 = 12.5% (rebaja de precio al usar spot)
+        on_demand_spot = 0.0
         
         price_stats.append((region, instance_type, prod_desc, num_prices, on_demand_spot, min, max, mean, median, *quartiles, *deciles, start_time, end_time))            
 
@@ -118,7 +116,7 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
     """
     try:
         regions = aws_data.get_regions()
-        # regions = ['ap-south-1']
+        regions = ['us-east-1']
         
         with concurrent.futures.ThreadPoolExecutor() as thread_executor, concurrent.futures.ProcessPoolExecutor() as process_executor:
             thread_futures = [thread_executor.submit(get_stats, storage, region, start_time, end_time) for region in regions]
@@ -129,7 +127,8 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
             for process_future in concurrent.futures.as_completed(process_futures):
                 try:
                     price_stats = process_future.result()
-                    storage.insert_price_stats(price_stats)
+                    if price_stats:
+                        storage.insert_price_stats(price_stats)
                 except Exception as e:
                     logger.error(f"An error occurred in analyze_data: {e}", exc_info=True)
         
@@ -156,17 +155,15 @@ if __name__ == "__main__":
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
-    storage = None
     if not args.local:
-        logger.info("Using database storage...")
+        from dotenv import load_dotenv
         load_dotenv()
-        host = str(os.getenv('host'))
-        user_name = str(os.getenv('USER_NAME'))
-        password = str(os.getenv('PASSWORD'))
+        host = str(os.getenv('DB_HOST'))
+        user_name = str(os.getenv('DB_USER'))
+        password = str(os.getenv('DB_PASSWORD'))
         db_name = str(os.getenv('DB_NAME'))
         storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
-        logger.info("Using local storage...")
         storage = local.LocalStorage(args.local, logger)
     
     if main(storage, start_time, end_time):

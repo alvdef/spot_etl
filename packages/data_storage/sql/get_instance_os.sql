@@ -18,6 +18,7 @@ Output:
 - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
 - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)*/
 
+-- TODO: si start es igual que end, los selecciona?
 SELECT region, av_zone, instance_type, product_description, retrieval_timestamp
 FROM spot_prices
 WHERE 

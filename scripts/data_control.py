@@ -146,18 +146,15 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
 
-    storage = None
     if not args.local:
         from dotenv import load_dotenv
-        logger.info("Using database storage...")
         load_dotenv()
-        host = str(os.getenv('host'))
-        user_name = str(os.getenv('USER_NAME'))
-        password = str(os.getenv('PASSWORD'))
+        host = str(os.getenv('DB_HOST'))
+        user_name = str(os.getenv('DB_USER'))
+        password = str(os.getenv('DB_PASSWORD'))
         db_name = str(os.getenv('DB_NAME'))
         storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
     else:
-        logger.info("Using local storage...")
         storage = local.LocalStorage(args.local, logger)
         
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")

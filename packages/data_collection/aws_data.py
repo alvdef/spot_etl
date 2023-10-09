@@ -148,6 +148,7 @@ class AWSRegionClient:
         Returns:
             float: The on-demand price for the given instance type and product description.
         """
+        return 0.0
         try:
             pricing_client = boto3.client('pricing', region_name=region)
             product = self.__request_on_demand_price(pricing_client, region, instance_type, product_description)
@@ -190,7 +191,7 @@ class AWSRegionClient:
     
     
     @staticmethod
-    def __request_on_demand_price(pricing_client: boto3.client, region: str, instance_type: str=None, product_description: str=None) -> list:
+    def __request_on_demand_price(pricing_client: boto3.client, region: str, instance_type: str=None, product_description: str=None) -> float:
         """Get the on-demand price for a given instance type and product description.
 
         Args:

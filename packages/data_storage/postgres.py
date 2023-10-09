@@ -1,6 +1,7 @@
 from datetime import datetime
 import psycopg2.pool
 import os
+from dotenv import load_dotenv
 
 from .storage import Storage
 from ..empty_logger import empty_logger
@@ -179,10 +180,17 @@ class DatabaseManager:
     _pool = None
 
     @classmethod
-    def get_connection(cls, host: str, user: str, password: str, dbname: str):
+    def get_connection(cls):
         if cls._pool is None:
+            # Access environment variables
+            host = os.getenv('DB_HOST')
+            user = os.getenv('DB_USER')
+            password = os.getenv('DB_PASSWORD')
+            dbname = os.getenv('DB_NAME')
+            
             cls._pool = psycopg2.pool.SimpleConnectionPool(5, 35, host, user, password, dbname)
         return cls._pool.getconn()
+
 
     @classmethod
     def release_connection(cls, conn):

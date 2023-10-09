@@ -1,5 +1,4 @@
 CREATE TABLE IF NOT EXISTS spot_prices (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     region VARCHAR(255) NOT NULL,
     av_zone VARCHAR(1) NOT NULL,
     instance_type VARCHAR(255) NOT NULL,
