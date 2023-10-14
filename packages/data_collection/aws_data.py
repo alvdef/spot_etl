@@ -2,9 +2,11 @@
 This module contains classes and functions for collecting data from AWS EC2 instances.
 """
 
+import pytz
 import boto3
 import botocore.exceptions
 import concurrent.futures
+from pandas import date_range
 from datetime import datetime, timedelta
 import json
 
@@ -21,7 +23,7 @@ def get_regions() -> list:
     return [region['RegionName'] for region in boto3.client('ec2').describe_regions()['Regions']]
 
 
-def format_tuple(price: dict, region: str, start_time: datetime) -> tuple:
+def format_tuple(price: dict, start_time: datetime) -> tuple:
     """
     Formats the response from describe_spot_price_history into a tuple.
 
@@ -34,7 +36,7 @@ def format_tuple(price: dict, region: str, start_time: datetime) -> tuple:
     - A tuple containing the formatted spot instance information.
     """
     return (
-        region,
+        price['AvailabilityZone'][:-1],
         price['AvailabilityZone'][-1],
         price['InstanceType'],
         price['ProductDescription'],
@@ -42,7 +44,6 @@ def format_tuple(price: dict, region: str, start_time: datetime) -> tuple:
         price['Timestamp'].strftime('%Y-%m-%d %H:%M:%S'),
         start_time.strftime('%Y-%m-%d %H:%M:%S')
     )
-
 
 class AWSRegionClient:
     """
@@ -57,8 +58,8 @@ class AWSRegionClient:
     """
     
     FI = [
-        # {'Name': 'supported-usage-class',   'Values': ['spot']},
-        # {'Name': 'instance-type',           'Values': ['g3.16xlarge']}
+        {'Name': 'supported-usage-class',   'Values': ['spot']},
+        # {'Name': 'instance-type',           'Values': ['m5.2xlarge']}
     ]
 
     PD = [
@@ -66,8 +67,8 @@ class AWSRegionClient:
         "Windows",      # "Windows (Amazon VPC)"
     ]
 
-
-    def __init__(self, reg: str, logger = empty_logger, inst_ty_filter=FI, product_description=PD):
+    def __init__(self, reg: str, logger = empty_logger.EmptyLogger(), 
+                 inst_ty_filter: 'list[dict]'=FI, product_description:'list[str]'=PD):
         """
         Initializes a new instance of the AWSRegionClient class.
 
@@ -75,47 +76,69 @@ class AWSRegionClient:
         - logger: A logger object for logging messages.
         - reg: A string representing the region name.
         - inst_ty_filter: A list of filters to apply when describing instance types.
-        - product_description: A list of strings representing the product descriptions (operating systems) to use when describing spot prices.
         """
         try:
             self.log = logger
             self.ec2 = boto3.client('ec2', region_name=reg)
             self.region = reg
-            self.inst_ty_filter = inst_ty_filter
             self.product_description = product_description
+            self.__inst_ty_filter = inst_ty_filter
+            self.__availability_zones = []
+            self.__instance_types = []
             
-            # self.log.info(f"Initialized EC2 client for region '{reg}'")
-            
-        except botocore.exceptions.NoRegionError:
+        except botocore.exceptions.NoRegionError as e:
             self.log.error(f"Region '{reg}' is not available. Please choose a different region.", exc_info=True)
-            exit(1)
+            raise e
             
-
     @property
     def availability_zones(self) -> list:
         '''
         Returns a list of all availability zones for the instance's region
         '''
-        try:
-            return [zone['ZoneName'] for zone in self.ec2.describe_availability_zones()['AvailabilityZones']]
-        except botocore.exceptions.ClientError as e:
-            self.log.error(f"An error occurred while getting availability zones for region '{self.region}': {e.response['Error']['Message']}", exc_info=True)
-            return []
+        if not self.__availability_zones:
+            self.__availability_zones = list()
+            describe_args = {}
+            try:
+                while True:
+                    response = self.ec2.describe_availability_zones(**describe_args)
+                    for zone in response['AvailabilityZones']:
+                        self.__availability_zones.append(zone['ZoneName'])
+                    
+                    if 'NextToken' not in response or response['NextToken'] == "":
+                        break
+                    describe_args['NextToken'] = response['NextToken']
+            except botocore.exceptions.ClientError as e:
+                self.log.error(f"An error occurred while getting availability zones for region '{self.region}': {e.response['Error']['Message']}", exc_info=True)
+                return []
+
+        return self.__availability_zones
 
 
     @property
     def instance_types(self) -> list:
         '''
-        Returns a list of all instance types for the instance's region
+        Returns a list of all spot prices for the specified instance type and operating system in the specified availability zone.
         '''
-        try:
-            return [instance_type['InstanceType'] for instance_type in self.ec2.describe_instance_types(Filters=self.inst_ty_filter)['InstanceTypes']]
-        except botocore.exceptions.ClientError as e:
-            self.log.error(f"An error occurred while getting instance types for region '{self.region}': {e.response['Error']['Message']}", exc_info=True)
-            return []
+        if not self.__instance_types:
+            self.__instance_types = list()
+            describe_args = {} if not self.__inst_ty_filter else {'Filters': self.__inst_ty_filter}
+            try:
+                while True:
+                    response = self.ec2.describe_instance_types(**describe_args)
+                    for instance_type in response['InstanceTypes']:
+                        self.__instance_types.append(instance_type['InstanceType'])
+                    
+                    if 'NextToken' not in response or response['NextToken'] == "":
+                        break
+                    describe_args['NextToken'] = response['NextToken']
+            except botocore.exceptions.ClientError as e:
+                self.log.error(f"An error occurred while getting instance types for region '{self.region}': {e.response['Error']['Message']}", exc_info=True)
+                return []
+
+        return self.__instance_types
     
     
-    def get_on_demand_price(self, region: str=None, instance_type: str=None, product_description: str=None) -> float:
+    def on_demand_price(self, region: str, instance_type: str, product_description: str) -> float:
         """ Get the on-demand price for a given instance type and product description.
 
         Args:
@@ -126,155 +149,116 @@ class AWSRegionClient:
         Returns:
             float: The on-demand price for the given instance type and product description.
         """
-        Filters=[]
-        if (region):
-            Filters.append({'Type': 'TERM_MATCH', 'Field': 'regionCode', 'Value': region})
-        if (instance_type):
-            Filters.append({'Type': 'TERM_MATCH', 'Field': 'instanceType', 'Value': instance_type})
-        if (product_description):
-            Filters.append({'Type': 'TERM_MATCH', 'Field': 'operatingSystem', 'Value': product_description})
+        return 0.0
+        try:
+            pricing_client = boto3.client('pricing', region_name=region)
+            product = self.__request_on_demand_price(pricing_client, region, instance_type, product_description)
+
+            for on_demand in product['terms']['OnDemand'].values():
+                for price_dimensions in on_demand['priceDimensions'].values():
+                    return float(price_dimensions['pricePerUnit']['USD'])
         
-        self.log.info(f"Getting on-demand price for {instance_type} in {self.region}")
-        pricing_client = boto3.client('pricing', region_name=self.region)
-        response = pricing_client.get_products(
-            ServiceCode='AmazonEC2',
-            Filters=Filters,
-        )
-        prices = []
-        # instance_details_dict = {}
+            return 0.0
         
-        for product in response['PriceList']:
-            product = json.loads(product)
-            instance_details = product['product']['attributes']
-           
-            # diferencia entre price dimension: UnusedCapacityReservation, Used, AllocatedCapacityReservation
-            # TODO: voy a coger UnusedCapacityReservation, pero no se si es el correcto
-            if instance_details['capacitystatus'] != 'UnusedCapacityReservation':
-                continue
-            
-            """
-            # Add instance_details to dictionary
-            if instance_details['instanceType'] not in instance_details_dict:
-                instance_details_dict[instance_details['instanceType']] = instance_details
-            # Compare instance_details with dictionary
-            else:
-                for key, value in instance_details.items():
-                    if value != instance_details_dict[instance_details['instanceType']][key] and key != 'instancesku':
-                        self.log.info(f"Difference found in {key}: {value} != {instance_details_dict[instance_details['instanceType']][key]}")
-            """
-            
-            # TODO: que devuelvo? el precio de la primera dimension? el de todas? 
-            price_dimensions = list(product['terms']['OnDemand'].values())[0]['priceDimensions']
-            for price_dimension in price_dimensions.values():
-                prices.append(float(price_dimension['pricePerUnit']['USD']))
-        
-        if not prices:
-            self.log.error(f"No prices available for {instance_type} - {product_description} in {self.region}")
-            return None
-            # raise ValueError(f"No prices available for {instance_type} - {product_description} in {self.region}")
-        return min(prices)
+        except botocore.exceptions.ClientError as e:
+            self.log.error(f"Error requesting on-demand price ({self.region}): {e.response['Error']['Message']}", exc_info=True)
+            return 0.0
+        except Exception as e:
+            self.log.error(f"Error parsing on-demand price ({self.region}): {e}", exc_info=True)
+            return 0.0
     
-    def spot_prices(self, start_time: datetime) -> 'tuple[list, int]':
+
+    
+    def spot_prices_hour(self, start_time: datetime) -> 'list[tuple]':
         '''
-        Returns a list with every spot price for the region.
-        
+        Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
+
         Parameters:
         - start_time (datetime): The start time to collect data from.
-        
+
         Returns:
         - List of tuples containing the spot prices for the specified region.
         '''
-        self.new_prices = 0
-        self.start_time = start_time.replace(minute=0, second=0, microsecond=0)
-        self.end_time = self.start_time + timedelta(hours=1)
-        self.log.info(f"Getting prices for {self.region} from {self.start_time} to {self.end_time}")
+        end_time = start_time + timedelta(hours=1)
+        self.log.info(f"Getting prices for {self.region} from {start_time} to {end_time}")
 
-        spot_prices = []
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            futures = []
-            for it in self.instance_types:
-                for az in self.availability_zones:
-                    ec2_client = boto3.client('ec2', region_name=self.region)
-                    future = executor.submit(self.__spot_prices_it, ec2_client, az, it)
-                    futures.append(future)
-                        
-            for future in concurrent.futures.as_completed(futures):
-                spot_prices.extend(future.result())
-        
-        spot_prices = sum(spot_prices, [])
-        self.log.info(f"Got {len(spot_prices)} prices for {self.region} from {self.start_time} to {self.end_time}")
-        
-        return spot_prices, self.new_prices
-    
+        try:
+            spot_prices = self.__request_spot_info(self.ec2, self.product_description, self.instance_types, start_time, end_time)
+        except botocore.exceptions.ClientError as e:
+            self.log.error(f"An error occurred while getting spot prices for region '{self.region}': {e.response['Error']['Message']}", exc_info=True)
+            return [], 0
 
-    def __spot_prices_it(self, ec2_client, az: str, it: str) -> list:
-        '''
-        Returns a list of spot instance prices for the given availability zone and time period.
-
-        Parameters:
-        - ec2_client: A boto3 EC2 client object.
-        - az: A string representing the availability zone.
-        - hours: An integer representing the time period in hours.
-
-        Returns:
-        - A list of dictionaries containing the spot instance prices for the given availability zone and time period.
-        '''
-        spot_prices = []
-        for os in self.product_description:
-            spot_prices.append(self.__get_spot_info(ec2_client, az, it, os))
-        
         return spot_prices
+    
+    
+    @staticmethod
+    def __request_on_demand_price(pricing_client: boto3.client, region: str, instance_type: str=None, product_description: str=None) -> float:
+        """Get the on-demand price for a given instance type and product description.
 
-    def __get_spot_info(self, ec2_client, az: str, instance_type: str, os: str) -> list:
+        Args:
+            region (str): The region to get the on-demand price for. Defaults to None.
+            instance_type (str): The instance type to get the on-demand price for. Defaults to None.
+            product_description (str): The product description to get the on-demand price for. Defaults to None.
+
+        Returns:
+        """
+        filters = [
+            {'Type': 'TERM_MATCH', 'Field': 'termType', 'Value': 'OnDemand'},
+            {'Type': 'TERM_MATCH', 'Field': 'regionCode', 'Value': region},
+            {'Type': 'TERM_MATCH', 'Field': 'instanceType', 'Value': instance_type},
+            {'Type': 'TERM_MATCH', 'Field': 'operatingSystem', 'Value': product_description}
+        ]
+        describe_args = {
+            'ServiceCode': 'AmazonEC2', 
+            'Filters': filters
+        }
+        response = pricing_client.get_products(**describe_args)
+
+        return json.loads(response['PriceList'][0])
+
+
+    @staticmethod
+    def __request_spot_info(ec2_client: boto3.client, prod_desc: 'list[str]', instance_types: 'list[str]', start_time: datetime, end_time: datetime) -> 'list[tuple]':
         '''
-        Returns a dictionary of spot instance information for the given region, availability zone, instance type, and operating system
+        Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
         
         Parameters:
         - ec2_client: A boto3 EC2 client object.
-        - az (str): Availability zone of the spot instance.
-        - instance_type (str): Instance type of the spot instance.
-        - os (str): Operating system of the machine.
-
+        - start_time (datetime): The start time to collect data from.
+        - end_time (datetime): The end time to collect data from.
+        
         Returns:
-        - list[tuple]: A list containing tuples for the specified spot instance. The format of the tuples is:
-            - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
-            - availability_zone (str): The availability zone where the spot price was observed. (e.g. us-east-1a)
-            - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
-            - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
-            - spot_price (float): The spot price observed. (e.g. 0.012345)
-            - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
-            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
+        - List of tuples containing the new spot prices for the specified region.
         '''
         si_price = []
         describe_args = {
-            'InstanceTypes': [instance_type],
-            'AvailabilityZone': az,
-            'ProductDescriptions': [os],
-            'StartTime': self.start_time,
-            'EndTime': self.end_time,
-            # 'MaxResults': 1000
+            'EndTime': end_time,
+            'StartTime': start_time,
+            'InstanceTypes': instance_types,
+            'ProductDescriptions': prod_desc
         }
-        # responses = ''
-        try:
-            while True:
-                response = ec2_client.describe_spot_price_history(**describe_args)
-                # responses += response.__str__()
-                for price_info in response['SpotPriceHistory']:
-                    si_price.append(format_tuple(price_info, self.region, self.start_time))
-                if response['NextToken'] == "":
-                    break
-                else:
-                    self.log.info(f"Getting next token for {instance_type}, {az}, {os}")
-                describe_args['NextToken'] = response['NextToken']
-            # self.log.info(responses)
-        except botocore.exceptions.ClientError as e:
-            self.log.error(f"Error: {e}")
-            return []
         
-        # si tiene mas de dos precios, quitamos el ultimo (no es del periodo que queremos)
-        # si tiene menos de dos precios, no hay precios para el periodo que queremos (tomamos el anterior)
+        def date_ok(start_time: datetime, end_time: datetime, timestamp: datetime) -> bool:
+            # Ensure all datetime objects are in Madrid timezone
+            
+            # Compare the offset-aware datetime objects
+            return start_time <= timestamp < end_time
+
+
+
+    
+        while True:
+            response = ec2_client.describe_spot_price_history(**describe_args)
+            for price_info in response['SpotPriceHistory']:
+                if date_ok(start_time, end_time, price_info['Timestamp']):
+                    si_price.append(format_tuple(price_info, start_time))
+            
+            if 'NextToken' not in response or response['NextToken'] == "" \
+                or si_price[-1][5] < end_time.strftime('%Y-%m-%d %H:%M:%S'):
+                break
+            describe_args['NextToken'] = response['NextToken']
+
         if (len(si_price) >= 2):
-            self.new_prices += len(si_price) - 1
             return si_price[:-1]
         else:
-            return si_price
+            return []

@@ -1,6 +1,5 @@
 import concurrent.futures
 import argparse
-from dotenv import load_dotenv
 import os
 import logging
 from datetime import datetime
@@ -23,7 +22,6 @@ logging.basicConfig(
     )
 logger = logging.getLogger()
 
-REPORTS_DIR = './logs/price_stats' # un fichero por region
 
 # stats: dict de value la tupla y valor de mediana, media, cuartiles, deciles
 # (reg, it, os, start, end) -> (mean, median, (q1, q2, q3), deciles) 
@@ -74,6 +72,10 @@ def analyze_data(parsed_data: list, region: str, start_time: datetime, end_time:
         - start_time (datetime): The start time of the analysis.
         - end_time (datetime): The end time of the analysis.
     """
+    if not parsed_data:
+        logger.warning(f"No data found ({region})")
+        return list()
+    
     grouped_data = defaultdict(list)
     for entry in parsed_data:
         instance_type = entry[2]
@@ -93,9 +95,9 @@ def analyze_data(parsed_data: list, region: str, start_time: datetime, end_time:
         median = np.median(values)
         quartiles = np.percentile(values, [25, 75])
         deciles = np.percentile(values, DECILE_PERCENTILES)
-        # on_demand_price = aws_client.get_on_demand_price(region, instance_type, prod_desc)
-        # on_demand_spot = (on_demand_price / mean) - 1  # .9/.8 - 1 = 12.5% (rebaja de precio al usar spot)
-        on_demand_spot = 0.00
+        #on_demand_price = aws_client.on_demand_price(region, instance_type, prod_desc)
+        #on_demand_spot = (on_demand_price / mean) - 1  # .9/.8 - 1 = 12.5% (rebaja de precio al usar spot)
+        on_demand_spot = 0.0
         
         price_stats.append((region, instance_type, prod_desc, num_prices, on_demand_spot, min, max, mean, median, *quartiles, *deciles, start_time, end_time))            
 
@@ -116,7 +118,7 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
     """
     try:
         regions = aws_data.get_regions()
-        # regions = ['ap-south-1']
+        regions = ['us-east-1']
         
         with concurrent.futures.ThreadPoolExecutor() as thread_executor, concurrent.futures.ProcessPoolExecutor() as process_executor:
             thread_futures = [thread_executor.submit(get_stats, storage, region, start_time, end_time) for region in regions]
@@ -127,7 +129,8 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
             for process_future in concurrent.futures.as_completed(process_futures):
                 try:
                     price_stats = process_future.result()
-                    storage.insert_price_stats(price_stats)
+                    if price_stats:
+                        storage.insert_price_stats(price_stats)
                 except Exception as e:
                     logger.error(f"An error occurred in analyze_data: {e}", exc_info=True)
         
@@ -142,8 +145,8 @@ if __name__ == "__main__":
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()
-    parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD HH:MM:SS")
-    parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD HH:MM:SS")    
+    parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH")
+    parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")    
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
 
@@ -154,20 +157,12 @@ if __name__ == "__main__":
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
-    storage = None
-    if not args.local:
-        logger.info("Using database storage...")
-        load_dotenv()
-        host = str(os.getenv('host'))
-        user_name = str(os.getenv('USER_NAME'))
-        password = str(os.getenv('PASSWORD'))
-        db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
-    else:
-        logger.info("Using local storage...")
+    if args.local:
         storage = local.LocalStorage(args.local, logger)
+    else:
+        storage = postgres.PostgresClient(logger)
     
-    main(storage, start_time, end_time)
-    
-    exit(0)
-    
+    if main(storage, start_time, end_time):
+        exit(0)
+    else:
+        exit(1)

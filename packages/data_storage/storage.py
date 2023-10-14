@@ -48,6 +48,21 @@ class Storage():
         """
         pass
     
+    def insert_missing_prices(self, region: str, prices: 'list[tuple]') -> int:
+        """ For the specified price, it will get the price and price timestamp lower than the retrieval timestamp that matches the region, av_zone,
+        instance type and product description. It will then insert a new row with the missing price and the same price timestamp.
+
+        Args:
+        - region (str): The name of the region to insert the data for. Format: region-letter (e.g. us-east-1)
+        - spot_array (list[tuple]): A list of tuples, where each tuple contains the following elements:
+            - region (str): The AWS region where the spot price was suposed to be observed. (e.g. us-east-1)
+            - av_zone (str): The availability zone where the spot price was observed. (e.g. a)
+            - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
+            - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
+            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
+
+        """
+    
     def insert_price_array(self, region: str, price_array: list) -> int:
         """ Inserts a list of spot price data into the database.
         
@@ -67,33 +82,34 @@ class Storage():
         """
         pass
     
-    def insert_price_stats(self, stats: 'list[tuple]') -> int:
-            """ Inserts the statistics generated for a group of prices. 
+    def insert_price_stats(self, stats: 'list[tuple]') -> 'tuple[str, int]':
+        """ Inserts the statistics generated for a group of prices. 
 
-            Args:
-            WARNING: quartiles and deciles should be unziped, so that each quartile and decile is an element of the tuple. 
-            - stats (list[tuple]): A list containing the statistics generated for a group of prices. Each tuple in the list should have the following structure:
-                - region (str): The region where the prices were collected.
-                - instance_type (str): The type of instance for which the prices were collected.
-                - prod_desc (str): The product description for which the prices were collected.
-                - num_prices (int): The total number of prices collected.
-                - on_demand_spot (str): A string indicating whether the prices were collected for on-demand or spot instances.
-                - min (float): The minimum price collected.
-                - max (float): The maximum price collected.
-                - mean (float): The mean price collected.
-                - median (float): The median price collected.
-                - quartiles (float): A tuple containing the first, second and third quartiles of the prices collected.
-                - deciles (float): A tuple containing the first, second, ..., ninth deciles of the prices collected.
-                - start_time (datetime): The start time of the period for which the prices were collected.
-                - end_time (datetime): The end time of the period for which the prices were collected.
+        Args:
+        WARNING: quartiles and deciles should be unziped, so that each quartile and decile is an element of the tuple. 
+        - stats (list[tuple]): A list containing the statistics generated for a group of prices. Each tuple in the list should have the following structure:
+            - region (str): The region where the prices were collected.
+            - instance_type (str): The type of instance for which the prices were collected.
+            - prod_desc (str): The product description for which the prices were collected.
+            - num_prices (int): The total number of prices collected.
+            - on_demand_spot (str): A string indicating whether the prices were collected for on-demand or spot instances.
+            - min (float): The minimum price collected.
+            - max (float): The maximum price collected.
+            - mean (float): The mean price collected.
+            - median (float): The median price collected.
+            - quartiles (float): A tuple containing the first, second and third quartiles of the prices collected.
+            - deciles (float): A tuple containing the first, second, ..., ninth deciles of the prices collected.
+            - start_time (datetime): The start time of the period for which the prices were collected.
+            - end_time (datetime): The end time of the period for which the prices were collected.
 
-            Returns:
-                - int: The number of rows inserted if the data was successfully inserted. None if an error occurred.
-            """
-            pass
+        Returns:
+        - str: The region where the prices were collected.
+        - int: The number of rows inserted if the data was successfully inserted. None if an error occurred.
+        """
+        pass
     
     
-    def insert_retrieval_log(self, log: dict) -> None:
+    def insert_retrieval_log(self, log: dict, start_time: datetime, end_time: datetime) -> None:
         """ Writes the retrieval log to the database relative to one region. This include a register for each region's number of insertions, 
         new prices, availability zones and instance types. The log includes the starting and ending timestamp of the session.
         
