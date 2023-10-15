@@ -2,6 +2,7 @@ from datetime import datetime
 import psycopg2.pool
 import os
 from dotenv import load_dotenv
+from dotenv import load_dotenv
 
 from .storage import Storage
 from ..empty_logger import empty_logger
@@ -28,6 +29,9 @@ class PostgresClient(Storage):
             self.log.error(f"Error getting pool connection from the database", exc_info=True)
             self.conn = None
         
+        
+    def __del__(self):
+        DatabaseManager.release_connection(self.conn)
         
     def __del__(self):
         DatabaseManager.release_connection(self.conn)

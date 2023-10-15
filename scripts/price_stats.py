@@ -23,9 +23,6 @@ logging.basicConfig(
 logger = logging.getLogger()
 
 
-# stats: dict de value la tupla y valor de mediana, media, cuartiles, deciles
-# (reg, it, os, start, end) -> (mean, median, (q1, q2, q3), deciles) 
-
 def get_stats(storage: storage.Storage, region: str, start_time: datetime, end_time: datetime) -> 'tuple[dict, str]':
     """
     Retrieves data from a specified region and time range, and returns parsed data and region name.

@@ -41,13 +41,20 @@ def get_logger(log_dir) -> logging.Logger:
 def region_retrieval(region: str, start_time: datetime, end_time: datetime, logger=None) -> 'tuple[str, list, dict]':
     """
     Retrieves spot prices for a given region and time period.
+    Retrieves spot prices for a given region and time period.
 
     Parameters:
     - region (str): The AWS region to retrieve spot prices for.
     - start_time (datetime): The start time for retrieving spot prices.
     - end_time (datetime): The end time for retrieving spot prices.
+    - start_time (datetime): The start time for retrieving spot prices.
+    - end_time (datetime): The end time for retrieving spot prices.
 
     Returns:
+    A tuple containing:
+    - str: The AWS region.
+    - list: The list of spot prices.
+    - dict: Statistics including the total number of spot prices, new spot prices, availability zones, and instance types.
     A tuple containing:
     - str: The AWS region.
     - list: The list of spot prices.
@@ -84,6 +91,13 @@ def main(start_time: datetime or bool, end_time: datetime or bool, log_dir: str)
     - start_time (datetime or bool): The start time of the time range to retrieve spot prices for. If False, defaults to 1 hour ago.
     - end_time (datetime or bool): The end time of the time range to retrieve spot prices for. If False, defaults to now.
     
+    Retrieves spot prices from AWS for a given time range and stores them in a database.
+    
+    Args:
+    - storage (storage.Storage): An instance of the Storage class used to store the retrieved data.
+    - start_time (datetime or bool): The start time of the time range to retrieve spot prices for. If False, defaults to 1 hour ago.
+    - end_time (datetime or bool): The end time of the time range to retrieve spot prices for. If False, defaults to now.
+    
     Returns:
     - bool: True if the retrieval was successful, False otherwise.
     """
@@ -106,6 +120,7 @@ def main(start_time: datetime or bool, end_time: datetime or bool, log_dir: str)
     end_time = tz.localize(end_time)
     logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
     
+    
     try:
         new_prices = 0
         with concurrent.futures.ThreadPoolExecutor() as exec:
@@ -122,6 +137,8 @@ def main(start_time: datetime or bool, end_time: datetime or bool, log_dir: str)
         return f"Retrieved {new_prices} prices from {start_time} to {end_time} for {len(regions)} regions"    
         
     except Exception as e:  
+        logger.error(f"Error on main: {e}", exc_info=True)
+        return False
         logger.error(f"Error on main: {e}", exc_info=True)
         return False
 
@@ -153,6 +170,13 @@ if __name__ == "__main__":
   
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
+    
+    if not main(storage, start_time, end_time):  
+        # main returned False -> something went wrong
+        exit(1)
+    
+    # everything went well
+    exit(0)
     
     if not main(storage, start_time, end_time):  
         # main returned False -> something went wrong

@@ -7,6 +7,7 @@ import boto3
 import botocore.exceptions
 import concurrent.futures
 from pandas import date_range
+from pandas import date_range
 from datetime import datetime, timedelta
 import json
 
@@ -23,6 +24,7 @@ def get_regions() -> list:
     return [region['RegionName'] for region in boto3.client('ec2').describe_regions()['Regions']]
 
 
+def format_tuple(price: dict, start_time: datetime) -> tuple:
 def format_tuple(price: dict, start_time: datetime) -> tuple:
     """
     Formats the response from describe_spot_price_history into a tuple.
