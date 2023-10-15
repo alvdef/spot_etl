@@ -17,116 +17,117 @@ Attributes:
 import concurrent.futures
 import argparse
 import os
-import pytz
 import logging
 from datetime import datetime, timedelta
 from pandas import date_range
+import pytz
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
 
-# congigure logging
-logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        handlers=[
-            logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
-            logging.StreamHandler()
-        ]
-    )
-logger = logging.getLogger()
+def get_logger(log_dir) -> logging.Logger:
+    # congigure logging
+    logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(message)s",
+            handlers=[
+                logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
+            ]
+        )
+    return logging.getLogger()
 
 
-def insert_spot_prices(storage: storage.Storage, region: str, start_time=pytz.UTC) -> 'tuple[int, int]':
+
+def region_retrieval(region: str, start_time: datetime, end_time: datetime, logger=None) -> 'tuple[str, list, dict]':
     """
-    Inserts spot prices into the database for a given region and time period.
-
-    Parameters:
-    - logger (logging.Logger): The logger object.
-    - storage (postgres.PostgresClient or local.LocalStorage): The storage client object.
-    - region (str): The AWS region to retrieve spot prices for.
-    - hours (int, optional): The number of hours to retrieve spot prices for. Defaults to 1.
-
-    Returns:
-    - int: The number of spot prices inserted into the database.
-    """
-    ec2_reg = aws_data.AWSRegionClient(region, logger)
-    spot_prices, num_new_prices = ec2_reg.spot_prices(start_time)
-    
-    num_insertions = storage.insert_price_array(region, spot_prices)
-    num_az = len(ec2_reg.availability_zones)
-    num_it = len(ec2_reg.instance_types)
-    
-    return region, num_insertions, num_new_prices, num_az, num_it
-
-def insert_spot_prices(region: str, start_time=pytz.UTC) -> 'tuple[int, int]':
-    """
-    Inserts spot prices into the database for a given region and time period.
+    Retrieves spot prices for a given region and time period.
 
     Parameters:
     - region (str): The AWS region to retrieve spot prices for.
-    - hours (int, optional): The number of hours to retrieve spot prices for. Defaults to 1.
+    - start_time (datetime): The start time for retrieving spot prices.
+    - end_time (datetime): The end time for retrieving spot prices.
 
     Returns:
-    - int: The number of spot prices inserted into the database.
+    A tuple containing:
+    - str: The AWS region.
+    - list: The list of spot prices.
+    - dict: Statistics including the total number of spot prices, new spot prices, availability zones, and instance types.
     """
-    ec2_reg = aws_data.AWSRegionClient(region, logger)
-    spot_prices, num_new_prices = ec2_reg.spot_prices(start_time)
+    try:
+        ec2_reg = aws_data.AWSRegionClient(region, logger)
+        spot_prices = []
+        
+        for hour in date_range(start=start_time, end=end_time, freq='H'):
+            spot_prices_hour = ec2_reg.spot_prices_hour(hour)
+            spot_prices.extend(spot_prices_hour)
+        
+        stats = {
+            'region': region,
+            'num_prices': len(spot_prices),
+            'num_az': len(ec2_reg.availability_zones),
+            'num_it': len(ec2_reg.instance_types)
+        }
+        
+        return region, spot_prices, stats
     
-    num_insertions = storage.insert_price_array(region, spot_prices)
-    num_az = len(ec2_reg.availability_zones)
-    num_it = len(ec2_reg.instance_types)
-    
-    return region, num_insertions, num_new_prices, num_az, num_it
+    except Exception as e:
+        logger.error(f"Error in region_retrieval ({region}): {e}", exc_info=True)
+        return region, [], {'region': region, 'num_prices': 0, 'num_az': 0, 'num_it': 0}
 
 
-def main(storage: storage.Storage, start_time: datetime or bool, end_time: datetime or bool) -> int:
+def main(start_time: datetime or bool, end_time: datetime or bool, log_dir: str) -> bool:
+    """
+    Retrieves spot prices from AWS for a given time range and stores them in a database.
     
-    logger.info("Getting available AWS regions...")
+    Args:
+    - storage (storage.Storage): An instance of the Storage class used to store the retrieved data.
+    - start_time (datetime or bool): The start time of the time range to retrieve spot prices for. If False, defaults to 1 hour ago.
+    - end_time (datetime or bool): The end time of the time range to retrieve spot prices for. If False, defaults to now.
+    
+    Returns:
+    - bool: True if the retrieval was successful, False otherwise.
+    """
+    logger = get_logger(log_dir)
+    logger.info(f"Starting execution at {datetime.now()}")
+    
     regions = aws_data.get_regions()
-    regions = ['us-east-2']
+    regions = ['us-east-1']
+    
     logger.info(f"Got the following regions: {regions}")
     
+   
     if not start_time and not end_time:
-        start_time = datetime.now() - timedelta(hours=1)
-        end_time = datetime.now()
-    
-    logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
-    try:
-        stats = {}
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            futures = []
-            for hour in date_range(start=start_time, end=end_time, freq='H'):
-                futures += [executor.submit(insert_spot_prices, storage, region, hour) for region in regions]
-            
-            for future in concurrent.futures.as_completed(futures):
-                try:
-                    region, num_insertions, num_new_prices, num_az, num_it = future.result()
-                    if region not in stats:
-                        stats[region] = {'num_insertions': 0, 'num_new_prices': 0, 'num_az': num_az, 'num_instance_types': num_it}
-                    stats[region]['num_insertions'] += num_insertions
-                    stats[region]['num_new_prices'] += num_new_prices
-                    stats['total_insertions'] = stats['total_insertions'] + num_insertions if 'total_insertions' in stats else num_insertions
-                    stats['total_new_prices'] = stats['total_new_prices'] + num_new_prices if 'total_new_prices' in stats else num_new_prices
+        start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+        end_time = datetime.now().replace(minute=0, second=0, microsecond=0)
 
-                except Exception as e:
-                    logger.error(f"An error occurred in insert_spot_prices: {e}", exc_info=True)
-                    exit(1)
-                    
-        for region in regions:
-            stats[region]['timestamp'] = pytz.UTC
-            stats[region]['region'] = region
-            storage.insert_retrieval_log(stats[region])
-        
-        print(f"Retrieved {stats['total_insertions']} prices ({stats['total_new_prices']} new) from {start_time} to {end_time}")       
-        exit(0)
+    # TODO: change timezone if needed
+    tz = pytz.timezone('Europe/Madrid')
+    start_time = tz.localize(start_time)
+    end_time = tz.localize(end_time)
+    logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
     
+    try:
+        new_prices = 0
+        with concurrent.futures.ThreadPoolExecutor() as exec:
+            futures = [exec.submit(region_retrieval, region, start_time, end_time, logger) for region in regions]
+        
+        storage = postgres.PostgresClient() 
+        for future in concurrent.futures.as_completed(futures):
+            region, spot_prices, reg_stats = future.result()
+            new_prices += reg_stats['num_prices']
+            storage.insert_price_array(region, spot_prices)   
+            storage.insert_retrieval_log(reg_stats, start_time, end_time)      
+                        
+        logger.info(f"Retrieved {new_prices} prices from {start_time} to {end_time}")   
+        return f"Retrieved {new_prices} prices from {start_time} to {end_time} for {len(regions)} regions"    
+        
     except Exception as e:  
-        logger.error(f"An error occurred: {e}", exc_info=True)
-        exit(1)
+        logger.error(f"Error on main: {e}", exc_info=True)
+        return False
 
 
 if __name__ == "__main__":
+    logger = get_logger()
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()
@@ -135,32 +136,27 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
     
-    if not args.local:
-        from dotenv import load_dotenv
-        load_dotenv()
-        host = str(os.getenv('host'))
-        user_name = str(os.getenv('USER_NAME'))
-        password = str(os.getenv('PASSWORD'))
-        db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
-    else:
+    if args.local:
         storage = local.LocalStorage(args.local, logger)
+    else:
+        storage = postgres.PostgresClient(logger)
     
-    # parses the dates. if no dates are given, the last hour function is used
-    start_time, end_time = None, None
+    
+    if not args.start and args.end:
+        logger.error("Start time must be provided if end time is provided")
+        exit(1)
+    
+    start_time, end_time = False, False
     if args.start:
-        # 
         if not args.end:
             args.end = datetime.now()
   
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
-        main(storage, start_time, end_time)
     
-    # prices for the last hour are retrieved
-    if not args.start and not args.end:
-        main(storage, False, False)
-    
-    else:
-        logger.error("Start time must be provided if end time is provided")
+    if not main(storage, start_time, end_time):  
+        # main returned False -> something went wrong
         exit(1)
+    
+    # everything went well
+    exit(0)
