@@ -1,4 +1,3 @@
-
 class EmptyLogger:
     """
     A logger class that does nothing. All log methods are no-op.

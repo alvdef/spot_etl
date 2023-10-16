@@ -10,5 +10,5 @@
 -- Note: num_insertions, num_new_prices, num_av_zones, and num_instance_types are integers.
 
 INSERT INTO retrieval_logs (
-    region, num_prices, num_av_zones, num_instance_types, start_time, end_time
-) VALUES (%s, %s, %s, %s, %s, %s)
+    region, num_prices, num_az, num_it, start_time, end_time, exec_time
+) VALUES (%s, %s, %s, %s, %s, %s, NOW())

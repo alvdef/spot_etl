@@ -4,6 +4,7 @@ import logging
 import os
 import concurrent.futures
 from pandas import date_range
+import pytz
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
@@ -117,7 +118,6 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
     regions = ['us-east-1']
     logger.info(f"Got the following regions: {regions}")
     
-    
     with concurrent.futures.ThreadPoolExecutor() as executor:
         # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
         futures = [executor.submit(check_integrity, storage, region, start_time, end_time) for region in regions]
@@ -146,16 +146,10 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
 
-    if not args.local:
-        from dotenv import load_dotenv
-        load_dotenv()
-        host = str(os.getenv('DB_HOST'))
-        user_name = str(os.getenv('DB_USER'))
-        password = str(os.getenv('DB_PASSWORD'))
-        db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
-    else:
+    if args.local:
         storage = local.LocalStorage(args.local, logger)
+    else:
+        storage = postgres.PostgresClient(logger)
         
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")

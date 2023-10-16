@@ -35,7 +35,7 @@ def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> 
     regions = aws_data.get_regions()
     regions = ['eu-west-1']
     logger.info(f"Got the following regions: {regions}")
-    
+        
     
     with concurrent.futures.ThreadPoolExecutor() as executor:
         # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
@@ -64,19 +64,10 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
 
-    storage = None
-    if not args.local:
-        from dotenv import load_dotenv
-        logger.info("Using database storage...")
-        load_dotenv()
-        host = str(os.getenv('host'))
-        user_name = str(os.getenv('USER_NAME'))
-        password = str(os.getenv('PASSWORD'))
-        db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
-    else:
-        logger.info("Using local storage...")
+    if args.local:
         storage = local.LocalStorage(args.local, logger)
+    else:
+        storage = postgres.PostgresClient(logger)
         
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")

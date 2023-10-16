@@ -1,6 +1,5 @@
 import concurrent.futures
 import argparse
-from dotenv import load_dotenv
 import os
 import logging
 from datetime import datetime
@@ -155,16 +154,10 @@ if __name__ == "__main__":
     start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
     end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
-    if not args.local:
-        from dotenv import load_dotenv
-        load_dotenv()
-        host = str(os.getenv('DB_HOST'))
-        user_name = str(os.getenv('DB_USER'))
-        password = str(os.getenv('DB_PASSWORD'))
-        db_name = str(os.getenv('DB_NAME'))
-        storage = postgres.PostgresClient(host, user_name, password, db_name, logger)
-    else:
+    if args.local:
         storage = local.LocalStorage(args.local, logger)
+    else:
+        storage = postgres.PostgresClient(logger)
     
     if main(storage, start_time, end_time):
         exit(0)

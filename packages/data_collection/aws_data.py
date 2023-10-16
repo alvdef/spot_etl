@@ -2,9 +2,11 @@
 This module contains classes and functions for collecting data from AWS EC2 instances.
 """
 
+import pytz
 import boto3
 import botocore.exceptions
 import concurrent.futures
+from pandas import date_range
 from pandas import date_range
 from datetime import datetime, timedelta
 import json
@@ -22,6 +24,7 @@ def get_regions() -> list:
     return [region['RegionName'] for region in boto3.client('ec2').describe_regions()['Regions']]
 
 
+def format_tuple(price: dict, start_time: datetime) -> tuple:
 def format_tuple(price: dict, start_time: datetime) -> tuple:
     """
     Formats the response from describe_spot_price_history into a tuple.
@@ -237,9 +240,15 @@ class AWSRegionClient:
             'ProductDescriptions': prod_desc
         }
         
-        def date_ok(start, end, date):
-            return start.replace(tzinfo=None) <= date.replace(tzinfo=None) < end.replace(tzinfo=None)
-        
+        def date_ok(start_time: datetime, end_time: datetime, timestamp: datetime) -> bool:
+            # Ensure all datetime objects are in Madrid timezone
+            
+            # Compare the offset-aware datetime objects
+            return start_time <= timestamp < end_time
+
+
+
+    
         while True:
             response = ec2_client.describe_spot_price_history(**describe_args)
             for price_info in response['SpotPriceHistory']:

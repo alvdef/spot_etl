@@ -2,6 +2,7 @@ from datetime import datetime
 import psycopg2.pool
 import os
 from dotenv import load_dotenv
+from dotenv import load_dotenv
 
 from .storage import Storage
 from ..empty_logger import empty_logger
@@ -11,25 +12,26 @@ class PostgresClient(Storage):
     A class for interacting with postgresql containing spot price data.
     """
        
-    def __init__(self, host: str, user: str, password: str, dbname: str, logger = empty_logger) -> None:
+    def __init__(self, logger = empty_logger.EmptyLogger()) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
         
         Parameters:
-            host (str): The hostname of the instance.
-            user_name (str): The username to use when connecting to the database.
-            password (str): The password to use when connecting to the database.
-            db_name (str): The name of the database to connect to.
-            logger: An instance of a logger object to use for logging.
+        - logger: An instance of a logger object to use for logging.
         """
         self.log = logger
+        self.conn = None
         try: 
-            self.conn = DatabaseManager.get_connection(host, user, password, dbname)
-            self.log.info(f"Got pool connection for {self.conn_params['host']}, {self.conn_params['user']}")
+            # self.conn = DatabaseManager.get_connection(host, user, password, dbname)
+            self.conn = DatabaseManager.get_connection()
+            self.log.info(f"Got pool connection")
         except:
-            self.log.error(f"Error getting pool connection from the database")
+            self.log.error(f"Error getting pool connection from the database", exc_info=True)
             self.conn = None
         
+        
+    def __del__(self):
+        DatabaseManager.release_connection(self.conn)
         
     def __del__(self):
         DatabaseManager.release_connection(self.conn)
@@ -153,7 +155,7 @@ class PostgresClient(Storage):
 
 
     # TODO: add start, end
-    def insert_retrieval_log(self, log: dict) -> None:
+    def insert_retrieval_log(self, log: dict, start_time: datetime, end_time: datetime) -> None:
         try:
             cursor = self.conn.cursor()
 
@@ -163,12 +165,11 @@ class PostgresClient(Storage):
             cursor.execute(open(schema_file, "r").read())
             cursor.execute(open(insert_file, "r").read(), (
                 log['region'],
-                log['num_insertions'],
-                log['num_new_prices'],
+                log['num_prices'],
                 log['num_az'],
-                log['num_instance_types'],
-                log['start_time'],
-                log['end_time']
+                log['num_it'],
+                start_time,
+                end_time
             ))
             self.conn.commit()
 
@@ -183,12 +184,18 @@ class DatabaseManager:
     def get_connection(cls):
         if cls._pool is None:
             # Access environment variables
-            host = os.getenv('DB_HOST')
-            user = os.getenv('DB_USER')
-            password = os.getenv('DB_PASSWORD')
-            dbname = os.getenv('DB_NAME')
+            load_dotenv()
+            host = str(os.getenv('DB_HOST'))
+            user = str(os.getenv('DB_USER'))
+            password = str(os.getenv('DB_PASSWORD'))
+            dbname = str(os.getenv('DB_NAME'))
             
-            cls._pool = psycopg2.pool.SimpleConnectionPool(5, 35, host, user, password, dbname)
+            cls._pool = psycopg2.pool.SimpleConnectionPool(5, 35, 
+                host=host, 
+                user=user, 
+                password=password, 
+                dbname=dbname
+            )
         return cls._pool.getconn()
 
 
