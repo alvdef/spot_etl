@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from fastapi import APIRouter, HTTPException, Depends
 
 from scripts.data_retriever import main as retrieval_main
@@ -18,11 +16,11 @@ router = APIRouter(
 @router.get("/start")
 async def start_retrieval(
     user_id: str = Depends(verify_token),
-    start_time: datetime | None = None, 
-    end_time: datetime | None = None,
+    start: str | None = None, 
+    end: str | None = None,
 ):
     # invalid format handled there
-    start, end = handle_dates(start_time, end_time)    
+    start, end = handle_dates(start, end)    
     try:
         task_manager.submit_task(user_id, retrieval_main, start, end)
         

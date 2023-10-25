@@ -1,11 +1,11 @@
 import concurrent.futures
-import asyncio  #TODO: probar task_manager con asyncio para ver logs
+from packages.empty_logger import empty_logger
 
-def get_task_manager(logger) -> 'TaskManager':
+def get_task_manager(logger=None) -> 'TaskManager':
     return TaskManager(logger)
 
 class TaskManager:
-    def __init__(self, logger):
+    def __init__(self, logger=empty_logger.EmptyLogger()):
         self.__tasks = {}
         self.__process_executor = concurrent.futures.ProcessPoolExecutor()
         self.log = logger
@@ -26,7 +26,7 @@ class TaskManager:
         if self.__get_task(user_id) is not None:
             raise RuntimeError("Task already running or finished")
         
-        self.__tasks.update({user_id: self.__process_executor.submit(task, *args, self.log.handlers[0].baseFilename)})
+        self.__tasks.update({user_id: self.__process_executor.submit(task, *args)})
     
     
     def cancel_task(self, user_id) -> bool:
@@ -67,27 +67,3 @@ class TaskManager:
         
     def shutdown(self):
         self.__process_executor.shutdown()
-        
-        
-        
-        
-# executed in a process that performs logging
-def logger_process(queue):
-    # create a logger
-    logger = logging.getLogger('app')
-    # configure a stream handler
-    logger.addHandler(logging.StreamHandler())
-    # log all messages, debug and up
-    logger.setLevel(logging.DEBUG)
-    # report that the logger process is running
-    logger.info(f'Logger process running.')
-    # run forever
-    while True:
-        # consume a log message, block until one arrives
-        message = queue.get()
-        # check for shutdown
-        if message is None:
-            logger.info(f'Logger process shutting down.')
-            break
-        # log the message
-        logger.handle(message)

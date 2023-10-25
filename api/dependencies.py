@@ -1,6 +1,4 @@
-from fastapi import HTTPException, Header
-from typing import Annotated
-
+from fastapi import HTTPException
 
 async def verify_token(user_token: str):
     if user_token == "fake-super-secret-token":
