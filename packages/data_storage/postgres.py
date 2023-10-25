@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import psycopg2.pool
 import os
 from dotenv import load_dotenv
-from dotenv import load_dotenv
+import pytz
 
 from .storage import Storage
 from ..empty_logger import empty_logger
@@ -35,32 +35,15 @@ class PostgresClient(Storage):
         
     def __del__(self):
         DatabaseManager.release_connection(self.conn)
-        
-        
-    def get_instance_os(self, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
-        try:
-            cursor = self.conn.cursor()
-            
-            check_file = os.path.join(os.path.dirname(__file__), "sql/get_instance_os.sql")
-            cursor.execute(open(check_file, "r").read(), (region, start_time, end_time))
-            
-            tuples = cursor.fetchall()
-            self.log.info(f"Retrieved {len(tuples)} prices from local \t({start_time} -- {end_time}) \tregion: {region}")
-            return tuples
-                                   
-        except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error retreiving data: {e}", exc_info=True)
-            return None
-                    
 
-    def get_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
+
+    def get_spot_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
                    spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
                    retrieval_timestamp: 'tuple[datetime, datetime]' = None) -> 'list[tuple]':
         try:
             cursor = self.conn.cursor()
             
             query = "SELECT * FROM spot_prices WHERE 1=1"  # Start with a valid SQL query.
-
             # Check each parameter and add corresponding conditions to the query.
             if region:
                 query += f" AND region = '{region}'"
@@ -74,10 +57,24 @@ class PostgresClient(Storage):
                 query += f" AND spot_price = {spot_price}"
             if price_timestamp:
                 start_time, end_time = price_timestamp
-                query += f" AND price_timestamp >= '{start_time}' AND price_timestamp < '{end_time}'"
+                if start_time:
+                    query += f" AND price_timestamp >= '{start_time}'"
+                if end_time:
+                    query += f" AND price_timestamp < '{end_time}'"
+                if not start_time and not end_time:
+                    raise Exception("price_timestamp provided without start or end")
+                if not start_time and end_time:
+                    raise Exception("price_timestamp end provided without start")
             if retrieval_timestamp:
                 start_time, end_time = retrieval_timestamp
-                query += f" AND retrieval_timestamp >= '{start_time}' AND retrieval_timestamp < '{end_time}'"
+                if start_time:
+                    query += f" AND retrieval_timestamp >= '{start_time}'"
+                if end_time:
+                    query += f" AND retrieval_timestamp < '{end_time}'"
+                if not start_time and not end_time:
+                    raise Exception("retrieval_timestamp provided without start or end")
+                if not start_time and end_time:
+                    raise Exception("retrieval_timestamp end provided without start")
 
             cursor.execute(query)
             results = cursor.fetchall()
@@ -86,14 +83,76 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error retrieving data: {e}", exc_info=True)
-            return None
-        
+            return []
+    
 
-    def insert_missing_prices(self, region: str, prices: 'list[tuple]') -> int:
+    def get_spot_price_curation(self, start: datetime) -> 'tuple[list, list]':
+        # retieval es una hora menos que start (el ultimo retrieval que se hizo)
+        # start y end son las horas para las que buscamos nuevos precios
+        retrieval_timestamp = start - timedelta(hours=1)
+        end = start + timedelta(hours=1)
+        try:
+            cursor = self.conn.cursor()
+            query_last_prices = f"SELECT id, region, av_zone, instance_type, product_description" \
+                f" FROM raw_spot_prices WHERE price_timestamp >= '{start}' AND price_timestamp < '{end}'"
+                
+            query_previous_prices = f"SELECT id, region, av_zone, instance_type, product_description" \
+                f" FROM spot_prices WHERE retrieval_timestamp = '{retrieval_timestamp}'"
+
+            cursor.execute(query_last_prices)
+            last_prices = cursor.fetchall()  # Fetch the raw spot prices data
+
+            cursor.execute(query_previous_prices)
+            previous_prices = cursor.fetchall()  # Fetch the price retrieval data
+
+            return last_prices, previous_prices
+
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_spot_prices_curation: {e}", exc_info=True)
+            return [], []
+
+    def insert_on_demand_prices(self, prices: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
             
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_missing.sql")
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/on_demand_price.sql")
+            cursor.executemany(open(insert_file, "r").read(), prices)
+            
+            self.conn.commit()
+            total_rows = cursor.rowcount
+            self.log.info(f"Inserted {total_rows} on_demand prices into the database")
+            
+            return total_rows
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in insert_on_demand_prices: {e}")
+            return 0
+    
+    def insert_curated_ids(self, ids: 'list[int]', timestamp: datetime) -> int:
+        try:
+            cursor = self.conn.cursor()
+        
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/curated_price_id.sql")
+            cursor.executemany(open(insert_file, "r").read(), [(id, timestamp) for id in ids])
+            
+            self.conn.commit()
+            total_rows = cursor.rowcount
+            self.log.info(f"Inserted {total_rows} completed prices into the database for timestamp \"{timestamp}\"")
+            
+            return total_rows
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in insert_curated_ids: {e}")
+            return 0
+
+
+    def insert_missing_spot_prices(self, region: str, prices: 'list[tuple]') -> int:
+        try:
+            cursor = self.conn.cursor()
+            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/complete_spot_price.sql")
+            # query = "INSERT INTO raw_spot_prices (region, av_zone, instance_type, product_description, spot_price, price_timestamp) VALUES ('RegionValue', 'AvZoneValue', 'InstanceTypeValue', 'ProductDescriptionValue', 99.99, '2023-10-17 12:00:00');"
+            # query += "INSERT INTO price_retrieval (price_id, retrieval_timestamp) VALUES (lastval(), '2023-10-17 12:00:00');"
             
             cursor.executemany(open(insert_file, "r").read(), prices)
             
@@ -104,20 +163,15 @@ class PostgresClient(Storage):
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error inserting data: {e}", exc_info=True)
-            return None
-                  
-    
-    def insert_price_array(self, region: str, spot_array: 'list[tuple]') -> int:
+            self.log.error(f"Error in insert_missing_spot_prices: {e}")
+            return 0
+
+
+    def insert_spot_prices(self, region: str, spot_array: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
             
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_array.sql")
-            schema_file = os.path.join(os.path.dirname(__file__), "sql/price_schema.sql")
-            
-            with open(schema_file, "r") as f:
-                cursor.execute(f.read())
-            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/raw_spot_price.sql")            
             cursor.executemany(open(insert_file, "r").read(), spot_array)
             
             self.conn.commit()
@@ -127,20 +181,15 @@ class PostgresClient(Storage):
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error inserting data: {e}", exc_info=True)
-            return None
+            self.log.error(f"Error in insert_spot_prices: {e}")
+            return 0
             
               
     def insert_price_stats(self, stats: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
             
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_price_stats.sql")
-            schema_file = os.path.join(os.path.dirname(__file__), "sql/stats_schema.sql")
-            
-            with open(schema_file, "r") as f:
-                cursor.execute(f.read())
-            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/price_stats.sql")      
             cursor.executemany(open(insert_file, "r").read(), stats)
             
             self.conn.commit()
@@ -150,8 +199,8 @@ class PostgresClient(Storage):
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error inserting data: {e}", exc_info=True)
-            return None
+            self.log.error(f"Error in insert_price_stats: {e}")
+            return 0
 
 
     # TODO: add start, end
@@ -159,10 +208,7 @@ class PostgresClient(Storage):
         try:
             cursor = self.conn.cursor()
 
-            schema_file = os.path.join(os.path.dirname(__file__), "sql/log_schema.sql")
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert_log.sql")
-
-            cursor.execute(open(schema_file, "r").read())
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log.sql")
             cursor.execute(open(insert_file, "r").read(), (
                 log['region'],
                 log['num_prices'],
@@ -171,11 +217,11 @@ class PostgresClient(Storage):
                 start_time,
                 end_time
             ))
+            
             self.conn.commit()
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error inserting data: {e}", exc_info=True)
-      
+            self.log.error(f"Error in insert_retrieval_log: {e}")
         
 class DatabaseManager:
     _pool = None
@@ -196,8 +242,35 @@ class DatabaseManager:
                 password=password, 
                 dbname=dbname
             )
+            cls.init_db()
+            
         return cls._pool.getconn()
 
+    @classmethod
+    def init_db(cls):
+        try:
+            conn = cls.get_connection()
+            cursor = conn.cursor()
+            
+            init_dir = os.path.join(os.path.dirname(__file__), "sql/init")
+            # initialize database
+            init_file = os.path.join(init_dir, "init.sql")
+            if init_file:
+                cursor.execute(open(init_file, "r").read())
+            else:
+                raise Exception("init.sql not found in sql/init directory. Required for setup.")
+            
+            # schema files
+            schema_files = [os.path.join(init_dir, f) for f in os.listdir(init_dir) if os.path.isfile(os.path.join(init_dir, f))]
+            schema_files.remove(init_file)
+            
+            for file in schema_files:    
+                cursor.execute(open(file, "r").read())
+                
+            conn.commit()
+
+        finally:
+            cls.release_connection(conn)
 
     @classmethod
     def release_connection(cls, conn):

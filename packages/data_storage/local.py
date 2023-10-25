@@ -107,7 +107,7 @@ class LocalStorage(Storage):
         return list(tuples)
     
     
-    def insert_price_array(self, region: str, spot_array: list) -> int:
+    def insert_spot_prices(self, region: str, spot_array: list) -> int:
         spot_array = [cast_spot_tuple_format(spot_tuple) for spot_tuple in spot_array]
         
         if not spot_array:
@@ -131,7 +131,7 @@ class LocalStorage(Storage):
             return len(spot_array)
         
         except Exception as e:
-            self.log.error(f"Error in insert_price_array({region}): {e}", exc_info=True)
+            self.log.error(f"Error in insert_spot_prices({region}): {e}", exc_info=True)
             return None
         
         

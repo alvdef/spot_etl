@@ -3,7 +3,7 @@ from datetime import datetime
 class Storage():  
     """ Abstract class for data storage. All data storage classes should inherit from this class.
     """
-    def get_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
+    def get_spot_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
                    spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
                    retrieval_timestamp: 'tuple[datetime, datetime]' = None) -> 'list[tuple]':
         """ Retrieves spot price data from the data storage. If None is passed for any of the parameters, that parameter is ignored. 
@@ -30,29 +30,54 @@ class Storage():
         """
         pass
     
-    def get_instance_os(self, region: str, start_time: datetime, end_time: datetime) -> 'list[tuple]':
-        """ Used to get the different combinations of instances/os for a given availability zone and time range.
-        WARNING: start_time <= timestamp < end_time
+    def get_spot_price_curation(self, start: datetime) -> 'tuple[list, list]':
+        """ Gets two lists of prices, the prices that correspond to the last hour (start-1h) and the prices that were retreived
+        between start and start+1h. This two sets of prices can be merged to determine all the prices for start-start+1h.
         
-        Args:
-            - region (str): The name of the region to retrieve data for. Format: region-letter (e.g. us-east-1)
-            - start_time (datetime): The start time of the time range to retrieve data for. (e.g. 2020-01-01 00:00:00)
-            - end_time (datetime): The end time of the time range to retrieve data for. (e.g. 2020-01-01 00:00:00)
-            
-        Returns:
-            - list[tuple]: A list of tuples containing the retrieved data. Each tuple contains the following fields:
-                - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
-                - availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
-                - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
-                - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
+        Parameters:
+        - start (datetime): The timestamp for which the retreival_timestamp will be determined
+        
+        Returns
+        - last_prices(list): list of (id, region, av_zone, instance_type, product_description) tuples. These are the prices
+        that were just retreived.
+        - previous_prices(list): list of (id, region, av_zone, instance_type, product_description) tuples. These prices were
+        already in the database and have a retreival_timestamp assigned.        
         """
         pass
     
-    def insert_missing_prices(self, region: str, prices: 'list[tuple]') -> int:
+    def insert_on_demand_prices(self, prices: 'list[tuple]') -> int:
+        """ Inserts a list of on-demand prices into the database.
+        
+        Parameters:
+        - prices (list[tuple]): A list of tuples, where each tuple contains the following elements:
+            - region (str): The AWS region where for the price. (e.g. us-east-1)
+            - instance_type (str): The type of EC2 instance for which the price. (e.g. m5.large)
+            - product_description (str): A description of the product associated with the price. (e.g. Linux/UNIX)
+            - price (float): The on-demand price for that instance
+        
+        Returns:
+        - num_prices(int): number of prices that were inserted into the database.
+        """
+        pass
+    
+    def insert_curated_ids(self, ids: 'list[int]', timestamp: datetime) -> int:
+        """ Associates "timestamp" with the list of ids.
+        
+        Parameters:
+        - ids (list[int]): ids of spot_prices that have to be associated with a retreival_timestamp.
+        - timestamp (datetime): timestamp to be associated with each price (retreival_timestamp).
+        
+        Returns:
+        - num_rows(int): number of rows that were inserted into the database.
+        """
+        
+        pass
+    
+    def insert_missing_spot_prices(self, region: str, prices: 'list[tuple]') -> int:
         """ For the specified price, it will get the price and price timestamp lower than the retrieval timestamp that matches the region, av_zone,
         instance type and product description. It will then insert a new row with the missing price and the same price timestamp.
 
-        Args:
+        Parameters:
         - region (str): The name of the region to insert the data for. Format: region-letter (e.g. us-east-1)
         - spot_array (list[tuple]): A list of tuples, where each tuple contains the following elements:
             - region (str): The AWS region where the spot price was suposed to be observed. (e.g. us-east-1)
@@ -63,10 +88,10 @@ class Storage():
 
         """
     
-    def insert_price_array(self, region: str, price_array: list) -> int:
+    def insert_spot_prices(self, region: str, price_array: list) -> int:
         """ Inserts a list of spot price data into the database.
         
-        Args:
+        Parameters:
         - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
         - spot_array (list[tuple]): A list of tuples, where each tuple contains the following elements:
             - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
@@ -85,7 +110,7 @@ class Storage():
     def insert_price_stats(self, stats: 'list[tuple]') -> 'tuple[str, int]':
         """ Inserts the statistics generated for a group of prices. 
 
-        Args:
+        Parameters:
         WARNING: quartiles and deciles should be unziped, so that each quartile and decile is an element of the tuple. 
         - stats (list[tuple]): A list containing the statistics generated for a group of prices. Each tuple in the list should have the following structure:
             - region (str): The region where the prices were collected.
@@ -115,7 +140,7 @@ class Storage():
         
         TODO: Normalize? num_az and num_instance_types are repeated for each region, do they change in time?
         
-        Args:
+        Parameters:
         - log (dict): A dictionary containing the retrieval log. 
             - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
             - num_insertions (int): The number of rows inserted into the database.
