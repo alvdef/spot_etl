@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 import psycopg2.pool
 import os
 from dotenv import load_dotenv
-import pytz
 
 from .storage import Storage
 from ..empty_logger import empty_logger
@@ -158,6 +157,7 @@ class PostgresClient(Storage):
         try:
             cursor = self.conn.cursor()
             
+            self.log.info(prices[0])
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/on_demand_price.sql")
             cursor.executemany(open(insert_file, "r").read(), prices)
             
@@ -168,7 +168,7 @@ class PostgresClient(Storage):
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_on_demand_prices: {e}")
+            self.log.error(f"Error in insert_on_demand_prices: {e}", exc_info=True)
             return 0
     
     def insert_curated_ids(self, ids: 'list[int]', timestamp: datetime) -> int:
@@ -190,16 +190,17 @@ class PostgresClient(Storage):
 
 
     def insert_missing_spot_prices(self, region: str, prices: 'list[tuple]') -> int:
+        # (region, availability_zone[-1], instance_type, product_description, retreival_timestamp)
         try:
             cursor = self.conn.cursor()
             
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/complete_spot_price.sql")
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/missing_spot_prices.sql")
             
             cursor.executemany(open(insert_file, "r").read(), prices)
             
             self.conn.commit()
             total_rows = cursor.rowcount
-            self.log.info(f"Inserted {total_rows} missing prices into the database for region \"{region}\"")
+            self.log.info(f"Registered {total_rows} missing tuples into the database for region \"{region}\"")
             
             return total_rows
             
@@ -212,7 +213,13 @@ class PostgresClient(Storage):
         try:
             cursor = self.conn.cursor()
             
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/raw_spot_price.sql")            
+            if len(spot_array[0]) == 6:
+                insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/raw_spot_price.sql")            
+            elif len(spot_array[0] == 7):
+                insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/complete_spot_price.sql")
+            else:
+                raise Exception("Invalid number of elements in spot price tuple")
+            
             cursor.executemany(open(insert_file, "r").read(), spot_array)
             
             self.conn.commit()
@@ -244,12 +251,11 @@ class PostgresClient(Storage):
             return 0
 
 
-    # TODO: add start, end
     def insert_retrieval_log(self, log: dict, start_time: datetime, end_time: datetime) -> None:
         try:
             cursor = self.conn.cursor()
 
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log.sql")
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log_retrieval.sql")
             cursor.execute(open(insert_file, "r").read(), (
                 log['region'],
                 log['num_prices'],
@@ -263,6 +269,27 @@ class PostgresClient(Storage):
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_retrieval_log: {e}")
+    
+    
+    def insert_missing_spot_prices_log(self, region: str, stats: dict, start_time: datetime, end_time: datetime) -> None:
+        try:
+            cursor = self.conn.cursor()
+            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log_control.sql")
+            cursor.execute(open(insert_file, "r").read(), (
+                region,
+                stats['total'],
+                stats['missing'],
+                stats['prop_missing'],
+                start_time,
+                end_time
+            ))
+
+            self.conn.commit()
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in insert_missing_spot_prices_log: {e}")
+            
         
 class DatabaseManager:
     _pool = None

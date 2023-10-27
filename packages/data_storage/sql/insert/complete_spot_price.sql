@@ -4,4 +4,4 @@ ON CONFLICT (region, av_zone, instance_type, product_description, price_timestam
 
 -- Now, you can use lastval() to get the value of the serial_column
 INSERT INTO price_retrieval (price_id, retrieval_timestamp)
-VALUES (lastval(), %s);
+VALUES (lastval(), %s AT TIME ZONE 'UTC');

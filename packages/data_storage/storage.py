@@ -20,6 +20,7 @@ class Storage():
 
         Returns:
         - list[tuple]: A list of tuples containing the retrieved data. Each tuple contains the following fields:
+            - id(str): Id of the price in the database.
             - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
             - availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
             - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
@@ -30,6 +31,27 @@ class Storage():
         """
         pass
     
+    def get_on_demand_prices(self, region: str = None, instance_type: str = None, product_description: str = None, 
+                   spot_price: float = None) -> 'list[tuple]':
+        """ Retrieves on-demand price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
+        The data is returned as a list of tuples, where each tuple represents a row in the data storage.
+        
+        Parameters:
+        - region (str): The AWS region where the price was observed. (e.g. us-east-1)
+        - instance_type (str): The type of EC2 instance for which the price was observed. (e.g. m5.large)
+        - product_description (str): A description of the product associated with the price. (e.g. Linux/UNIX)
+        - spot_price (float): The price observed. (e.g. 0.012345)
+        
+        Returns:
+        - list[tuple]: A list of tuples containing the retrieved data. Each tuple contains the following fields:
+            - id(str): Id of the price in the database.
+            - region (str): The AWS region where the price was observed. (e.g. us-east-1)
+            - instance_type (str): The type of EC2 instance for which the price was observed. (e.g. m5.large)
+            - product_description (str): A description of the product associated with the price. (e.g. Linux/UNIX)
+            - spot_price (float): The spot price observed. (e.g. 0.012345)
+        """
+        pass
+        
     def get_regions_av_zones(self) -> 'tuple[list, list]':
         """ Retrieves the list of regions and availability zones from the data storage for both on-demand and spot prices.
         
@@ -83,8 +105,7 @@ class Storage():
         pass
     
     def insert_missing_spot_prices(self, region: str, prices: 'list[tuple]') -> int:
-        """ For the specified price, it will get the price and price timestamp lower than the retrieval timestamp that matches the region, av_zone,
-        instance type and product description. It will then insert a new row with the missing price and the same price timestamp.
+        """ Inserts a list of spot prices into the database.
 
         Parameters:
         - region (str): The name of the region to insert the data for. Format: region-letter (e.g. us-east-1)
@@ -97,8 +118,9 @@ class Storage():
 
         """
     
-    def insert_spot_prices(self, region: str, price_array: list) -> int:
+    def insert_spot_prices(self, region: str, spot_array: 'list[tuple]') -> int:
         """ Inserts a list of spot price data into the database.
+        Accepts prices with and without retrieval timestamp.
         
         Parameters:
         - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
@@ -109,7 +131,7 @@ class Storage():
             - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
             - spot_price (float): The spot price observed. (e.g. 0.012345)
             - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
-            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
+            - (optional)retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
         
         Returns:
         - int: The number of rows inserted if the data was successfully inserted. None if an error occurred.
@@ -147,8 +169,6 @@ class Storage():
         """ Writes the retrieval log to the database relative to one region. This include a register for each region's number of insertions, 
         new prices, availability zones and instance types. The log includes the starting and ending timestamp of the session.
         
-        TODO: Normalize? num_az and num_instance_types are repeated for each region, do they change in time?
-        
         Parameters:
         - log (dict): A dictionary containing the retrieval log. 
             - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
@@ -156,8 +176,24 @@ class Storage():
             - num_new_prices (int): The number of new spot prices inserted into the database.
             - num_az (int): The number of availability zones in the region.
             - num_instance_types (int): The number of instance types in the region.
-            - start_time (datetime): The start time of the retrieval.
-            - end_time (datetime): The end time of the retrieval.
+        - start_time (datetime): The start time of the retrieval.
+        - end_time (datetime): The end time of the retrieval.
         """
         pass
     
+    
+    def insert_missing_spot_prices_log(self, region: str, stats: dict, start_time: datetime, end_time: datetime) -> None:
+        """ Writes the missing spot prices log to the database relative to one region. This include a register for each region's number of insertions,
+        the nº of missing prices and the % of missing prices. The log includes the starting and ending timestamp of the session as well as the insertion
+        timestamp.
+        
+        Parameters:
+        - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
+        - stats (dict): A dictionary containing the missing spot prices log.
+            - num_insertions (int): The number of rows inserted into the database.
+            - num_missing_prices (int): The number of missing spot prices.
+            - missing_prices_percentage (float): The percentage of missing spot prices.
+        - start_time (datetime): The start time of the retrieval price control.
+        - end_time (datetime): The end time of the retrieval price control.
+        """
+        pass
