@@ -3,6 +3,9 @@ import os
 
 from packages.api_tasks import api_tasks
 
+if not os.path.exists('logs'):
+    os.makedirs('logs')
+
 # congigure logging
 # logging.basicConfig(
 #         level=logging.INFO,
