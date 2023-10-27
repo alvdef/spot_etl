@@ -241,41 +241,27 @@ class AWSRegionClient:
         
 
 def on_demand_prices(regions, logger) -> list:
-    # file_names = [
-    #     'tmpfiles/ap-northeast-1.csv', 'tmpfiles/ap-northeast-3.csv', 'tmpfiles/ap-southeast-2.csv',
-    #     'tmpfiles/ap-south-1.csv', 'tmpfiles/eu-west-1.csv', 'tmpfiles/ap-southeast-1.csv',
-    #     'tmpfiles/ca-central-1.csv', 'tmpfiles/eu-central-1.csv', 'tmpfiles/eu-north-1.csv',
-    #     'tmpfiles/eu-west-3.csv', 'tmpfiles/us-east-2.csv', 'tmpfiles/eu-west-2.csv',
-    #     'tmpfiles/us-west-2.csv', 'tmpfiles/us-east-1.csv', 'tmpfiles/us-west-1.csv',
-    #     'tmpfiles/sa-east-1.csv', 'tmpfiles/ap-northeast-2.csv'
-    # ]
-    file_names, _ = __get_on_demand_files(regions, logger)
-    # file_names = ['/tmp/tmpt7z4yijd/ap-northeast-3.csv', '/tmp/tmpt7z4yijd/ap-southeast-2.csv']
+    file_names = __get_on_demand_files(regions, logger)
     logger.info(f"Files: {file_names}")
-    combined_df = pd.concat([pd.read_csv(file, low_memory=False) for file in file_names], ignore_index=True)
-
-    # wanted_columns = ['TermType', 'Product Family', 'Instance Type', 'Operating System', 'PricePerUnit', 'Region Code']
+    result_list = []
+    for file in file_names:
+        logger.info(f"Starting {file}")
+        df = pd.read_csv(file, low_memory=False)
+        linux_variants = ["Linux", "Red Hat Enterprise Linux with HA", "RHEL", "SUSE", "Ubuntu Pro"]
+        df['Operating System'] = df['Operating System'].replace(linux_variants, 'Linux/UNIX')
+        df = df[
+            (df['TermType'] == 'OnDemand') &
+            (df['Product Family'] == 'Compute Instance') &
+            (df['Operating System'] != 'NA') &
+            (df['PricePerUnit'] > 0)
+        ]
+        lowest_price_rows = df.groupby(['Region Code', 'Instance Type', 'Operating System'])['PricePerUnit'].idxmin()
+        result_df = df.loc[lowest_price_rows, ['Region Code', 'Instance Type', 'Operating System', 'PricePerUnit']]
+        
+        result_list.extend(result_df.itertuples(index=False, name=None))
+        logger.info(f"Finished {file}")
     
-    # combined_df = combined_df[wanted_columns]
-    
-    linux_variants = ["Linux", "Red Hat Enterprise Linux with HA", "RHEL", "SUSE", "Ubuntu Pro"]
-    combined_df['Operating System'] = combined_df['Operating System'].replace(linux_variants, 'Linux/UNIX')
-    
-    # Filter the DataFrame for the required conditions
-    combined_df = combined_df[
-        (combined_df['TermType'] == 'OnDemand') &
-        (combined_df['Product Family'] == 'Compute Instance') &
-        (combined_df['Operating System'] != 'NA') &
-        (combined_df['PricePerUnit'] > 0)
-    ]
-    
-    # Find the row with the lowest price for each combination of Region, Instance Type, and Operating System
-    lowest_price_rows = combined_df.groupby(['Region Code', 'Instance Type', 'Operating System'])['PricePerUnit'].idxmin()
-    
-    # Select the rows based on the indices
-    result_df = combined_df.loc[lowest_price_rows, ['Region Code', 'Instance Type', 'Operating System', 'PricePerUnit']]
-    
-    return list(result_df.to_records(index=False))
+    return result_list
    
     
 def __get_on_demand_files(regions, logger):
@@ -314,16 +300,17 @@ def __get_on_demand_files(regions, logger):
         region = url.split('/')[-2]
         if region in regions:
             urls.append(response['Url'])
-            
+    
     logger.info(urls)
     
-    with multiprocessing.Pool(NUM_PROCESSES) as pool:
+    num_proc = NUM_PROCESSES if len(urls) > NUM_PROCESSES else len(urls)
+    with multiprocessing.Pool(num_proc) as pool:
         temp_dir = tempfile.mkdtemp()
         logger.info(f"Downloading {len(urls)} files to {temp_dir}")
         file_paths = pool.starmap(download_file, [(url, temp_dir) for url in urls])
 
     logger.info("finished downloading")
-    return file_paths, missing_regions
+    return file_paths
 
 def download_file(url, temp_dir):
     path = wget.download(url, out=os.path.join(temp_dir, f"{url.split('/')[-2]}.csv"))

@@ -3,6 +3,7 @@ import argparse
 import os
 import logging
 from datetime import datetime, timedelta
+from dotenv import load_dotenv
 from pandas import date_range
 import pytz
 
@@ -22,12 +23,11 @@ def get_logger() -> logging.Logger:
     return logging.getLogger()
 
 def retrieval_on_demand(storage, regions: list, logger):
-    logger.info("Retrieving on demand prices")
     on_demand_prices = aws_data.on_demand_prices(regions, logger)
     logger.info(f"Retrieved {len(on_demand_prices)} on demand prices. Inserting into database.")
     storage.insert_on_demand_prices(on_demand_prices)
     
-    return f"Retrieved {len(on_demand_prices)} on demand prices."
+    return len(on_demand_prices)
 
 
 def region_retrieval_spot(region: str, start_time: datetime, end_time: datetime, logger=empty_logger.EmptyLogger()) -> 'tuple[str, list, dict]':
@@ -99,8 +99,8 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
     logger.info(f"Starting execution at {datetime.now()}")
    
     if not start_time and not end_time:
-        start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
-        end_time = datetime.now().replace(minute=0, second=0, microsecond=0)
+        start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+        end_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
     elif start_time and end_time:
         start_time = start_time.replace(minute=0, second=0, microsecond=0)
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
@@ -110,15 +110,17 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
     
     try:
         regions = aws_data.get_regions()
-        # regions = ['us-east-1']
-        regions = ['ap-northeast-3']
         logger.info(f"Got the following regions: {regions}")
         
+        msg = ""
         if on_demand:
-            return retrieval_on_demand(storage, regions, logger)
+            logger.info("Retrieving on demand prices")
+            num_prices = retrieval_on_demand(storage, regions, logger)
+            msg = f"Retrieved {num_prices} on demand prices."
         
         else:
-            tz = pytz.timezone('Europe/Madrid')
+            load_dotenv()
+            tz = pytz.timezone(str(os.getenv('TIMEZONE')))
             start_time = tz.localize(start_time)
             end_time = tz.localize(end_time)
             logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
@@ -139,7 +141,10 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
                 logger.info(f"Completing data for {timestamp}")
                 total_prices += complete_data(storage, timestamp, logger)
             
-            return f"For {len(regions)} regions, retrieved {new_prices} prices from {start_time} to {end_time}. Total prices (including previous) = {total_prices}."    
+            msg = f"For {len(regions)} regions, retrieved {new_prices} prices from {start_time} to {end_time}. Total prices (including previous) = {total_prices}."
+            
+        logger.info(msg)
+        return msg
             
     except Exception as e:  
         logger.error(f"Error on main: {e}", exc_info=True)
