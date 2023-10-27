@@ -47,11 +47,11 @@ CREATE TABLE IF NOT EXISTS on_demand_prices(
     product_description TEXT NOT NULL,
     on_demand_price     FLOAT,
     
-    CONSTRAINT unique_on_demand_prices UNIQUE (region, av_zone, instance_type, product_description),
+    CONSTRAINT unique_on_demand_prices UNIQUE (region, instance_type, product_description),
     CONSTRAINT on_demand_prices_region CHECK (check_region_constraint(region)),  -- e.g. us-east-1
     CONSTRAINT on_demand_prices_instance_type CHECK (check_instance_type_constraint(instance_type)), 
     CONSTRAINT on_demand_prices_product_description CHECK (check_product_description_constraint(product_description)),  -- e.g. Linux/UNIX, windows
-    CONSTRAINT on_demand_prices_on_demand_price CHECK (on_demand_price >= 0),
+    CONSTRAINT on_demand_prices_on_demand_price CHECK (on_demand_price >= 0)
 );
 
 

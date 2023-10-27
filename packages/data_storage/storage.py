@@ -30,6 +30,15 @@ class Storage():
         """
         pass
     
+    def get_regions_av_zones(self) -> 'tuple[list, list]':
+        """ Retrieves the list of regions and availability zones from the data storage for both on-demand and spot prices.
+        
+        Returns:
+        - list(tuple): A list of tuples containing the regions and availability zones for spot prices.
+        - list(tuple): A list of tuples containing the regions for on-demand prices.
+        """
+        pass
+    
     def get_spot_price_curation(self, start: datetime) -> 'tuple[list, list]':
         """ Gets two lists of prices, the prices that correspond to the last hour (start-1h) and the prices that were retreived
         between start and start+1h. This two sets of prices can be merged to determine all the prices for start-start+1h.

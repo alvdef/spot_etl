@@ -58,9 +58,9 @@ class PostgresClient(Storage):
             if price_timestamp:
                 start_time, end_time = price_timestamp
                 if start_time:
-                    query += f" AND price_timestamp >= '{start_time}'"
+                    query += f" AND price_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
                 if end_time:
-                    query += f" AND price_timestamp < '{end_time}'"
+                    query += f" AND price_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
                 if not start_time and not end_time:
                     raise Exception("price_timestamp provided without start or end")
                 if not start_time and end_time:
@@ -68,9 +68,9 @@ class PostgresClient(Storage):
             if retrieval_timestamp:
                 start_time, end_time = retrieval_timestamp
                 if start_time:
-                    query += f" AND retrieval_timestamp >= '{start_time}'"
+                    query += f" AND retrieval_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
                 if end_time:
-                    query += f" AND retrieval_timestamp < '{end_time}'"
+                    query += f" AND retrieval_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
                 if not start_time and not end_time:
                     raise Exception("retrieval_timestamp provided without start or end")
                 if not start_time and end_time:
@@ -85,6 +85,49 @@ class PostgresClient(Storage):
             self.log.error(f"Error retrieving data: {e}", exc_info=True)
             return []
     
+    def get_on_demand_prices(self, region: str = None, instance_type: str = None, product_description: str = None, 
+                   spot_price: float = None) -> 'list[tuple]':
+        try:
+            cursor = self.conn.cursor()
+            
+            query = "SELECT * FROM on_demand_prices WHERE 1=1"  # Start with a valid SQL query.
+            # Check each parameter and add corresponding conditions to the query.
+            if region:
+                query += f" AND region = '{region}'"
+            if instance_type:
+                query += f" AND instance_type = '{instance_type}'"
+            if product_description:
+                query += f" AND product_description = '{product_description}'"
+            if spot_price is not None:
+                query += f" AND spot_price = {spot_price}"
+
+            cursor.execute(query)
+            results = cursor.fetchall()
+            
+            return results
+        
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error retrieving data: {e}", exc_info=True)
+            return []
+    
+    def get_regions_av_zones(self) -> 'tuple[list, list]':
+        try:
+            cursor = self.conn.cursor()
+            
+            spot_query = "SELECT DISTINCT region, av_zone FROM spot_prices"
+            on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
+            
+            cursor.execute(spot_query)
+            spot_results = cursor.fetchall()
+
+            cursor.execute(on_demand_query)
+            on_demand_results = cursor.fetchall()
+            
+            return spot_results, on_demand_results
+        except:
+            self.log.error(f"Error retrieving regions and availability zones", exc_info=True)
+            return []
+    
 
     def get_spot_price_curation(self, start: datetime) -> 'tuple[list, list]':
         # retieval es una hora menos que start (el ultimo retrieval que se hizo)
@@ -94,10 +137,10 @@ class PostgresClient(Storage):
         try:
             cursor = self.conn.cursor()
             query_last_prices = f"SELECT id, region, av_zone, instance_type, product_description" \
-                f" FROM raw_spot_prices WHERE price_timestamp >= '{start}' AND price_timestamp < '{end}'"
+                f" FROM raw_spot_prices WHERE price_timestamp >= '{start}' AT TIME ZONE 'UTC' AND price_timestamp < '{end}' AT TIME ZONE 'UTC'"
                 
             query_previous_prices = f"SELECT id, region, av_zone, instance_type, product_description" \
-                f" FROM spot_prices WHERE retrieval_timestamp = '{retrieval_timestamp}'"
+                f" FROM spot_prices WHERE retrieval_timestamp = '{retrieval_timestamp}' AT TIME ZONE 'UTC'"
 
             cursor.execute(query_last_prices)
             last_prices = cursor.fetchall()  # Fetch the raw spot prices data
@@ -151,8 +194,6 @@ class PostgresClient(Storage):
             cursor = self.conn.cursor()
             
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/complete_spot_price.sql")
-            # query = "INSERT INTO raw_spot_prices (region, av_zone, instance_type, product_description, spot_price, price_timestamp) VALUES ('RegionValue', 'AvZoneValue', 'InstanceTypeValue', 'ProductDescriptionValue', 99.99, '2023-10-17 12:00:00');"
-            # query += "INSERT INTO price_retrieval (price_id, retrieval_timestamp) VALUES (lastval(), '2023-10-17 12:00:00');"
             
             cursor.executemany(open(insert_file, "r").read(), prices)
             

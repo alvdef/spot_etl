@@ -5,43 +5,45 @@ import os
 import concurrent.futures
 from pandas import date_range
 import pytz
+from api.routers import retrieval
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
 
-logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        handlers=[
-            logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
-            logging.StreamHandler()
-        ]
-    )
-logger = logging.getLogger()
+def get_logger() -> logging.Logger:
+    # congigure logging
+    logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(message)s",
+            handlers=[
+                logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
+            ]
+        )
+    return logging.getLogger()
 
 
-def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'list[str]', instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'set[tuple]':
+def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'list[str]', instance_types: 'list[str]', product_descriptions: 'list[str]'):
     """
     Given a list of saved records, a list of instance types, and a list of product descriptions, 
     return a set of missing tuples.
 
     Args:
-        - records (list[tuple]): A list of saved records.
-        - instance_types (list[str]): A list of instance types.
-        - product_descriptions (list[str]): A list of product descriptions.
+    - records (list[tuple]): A list of saved records.
+    - instance_types (list[str]): A list of instance types.
+    - product_descriptions (list[str]): A list of product descriptions.
         
     Returns:
-        - set[tuple]: A set of missing tuples.
+    - set[tuple]: A set of missing tuples.
     """
     if not records:
         return set(), {'region': None, 'on_storage': 0, 'num_combos': 0, 'num_missing_combos': 0, 'num_duplicates': 0}
     
     # Get the retrieval timestamp and region from the first record
-    retreival_timestamp = records[0][4]
-    region = records[0][0]
+    retreival_timestamp = records[0][7]
+    region = records[0][1]
     
     # Create a set of existing tuples from the records
-    existing_tuples = {(region, record[1], record[2], record[3], retreival_timestamp) for record in records}
+    existing_tuples = {(region, record[2], record[3], record[4], retreival_timestamp) for record in records}
     
     # Create a set of all possible tuples
     all_tuples = {(region, availability_zone[-1], instance_type, product_description, retreival_timestamp) 
@@ -53,18 +55,16 @@ def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'li
     missing_tuples = all_tuples - existing_tuples
     
     stats = {
-        'region': region,
+        'total_instances': len(all_tuples),
         'on_storage': len(records),
-        'num_combos': len(all_tuples),
-        'num_missing_combos': len(missing_tuples),
-        'num_duplicates': len(records) - len(all_tuples.intersection(existing_tuples)),
+        'prop_missing_instances': len(missing_tuples) / len(all_tuples),
     }
     
     return missing_tuples, stats
 
 
 
-def check_integrity(storage, region: str, start_time: datetime, end_time: datetime) -> tuple:
+def check_integrity_spot(storage, region: str, start_time: datetime, end_time: datetime, logger) -> tuple:
     """
     Check the integrity of the data in the given storage and region between the given start and end times.
 
@@ -86,75 +86,139 @@ def check_integrity(storage, region: str, start_time: datetime, end_time: dateti
             # sumamos 1 al pasarlo a storage para comprobar que existe un precio por cada hora para cada instancia, os...
             for start in date_range(start=start_time, end=end_time, freq='H'):
                 end = start + timedelta(hours=1)
-                futures += [executor.submit(storage.get_instance_os, region, start, end)]
-
+                logger.info(f"Retrieving spot prices from {start} to {end}")
+                futures += [executor.submit(storage.get_spot_prices, region=region, retrieval_timestamp=(start, end))]
+            
+            logger.info(aws_client.instance_types)
+            all_stats = dict()
             all_missing_tuples = set()
             for future in concurrent.futures.as_completed(futures):
-                missing_tuples, stats = get_missing_spot_prices_hour(future.result(), 
-                    aws_client.availability_zones, aws_client.instance_types, aws_client.product_description)
+                spot_prices = future.result()
+                logger.info(spot_prices)
+                if not spot_prices:
+                    continue
                 
+                missing_tuples, stats = get_missing_spot_prices_hour(spot_prices,
+                    aws_client.availability_zones, aws_client.instance_types, aws_client.product_description)
                 all_missing_tuples.update(missing_tuples)
+                all_stats.update(stats)
 
-        return all_missing_tuples, region
+        return all_missing_tuples, region, all_stats
                 
     except Exception as e:
         logger.error(f"An error occurred: {e}", exc_info=True)
         return False
 
 
-def main(storage: storage.Storage, start_time: datetime, end_time: datetime) -> bool:
+def check_integrity_on_demand(storage, region: str, logger) -> bool:
     """
-    Check the integrity of the data in the given storage between the given start and end times.
+    Check the integrity of the data in the given storage and region between the given start and end times.
 
     Args:
         storage (str): The storage to check. Either "database" or "local".
-        start_time (datetime): The start time to check from.
-        end_time (datetime): The end time to check until.
+        region (str): The AWS region to check.
 
     Returns:
-        True if the check completed successfully.
+        Tuple containing a list of missing tuples and the region checked.
     """
-    regions = aws_data.get_regions()
-    regions = ['us-east-1']
-    logger.info(f"Got the following regions: {regions}")
-    
-    with concurrent.futures.ThreadPoolExecutor() as executor:
-        # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
-        futures = [executor.submit(check_integrity, storage, region, start_time, end_time) for region in regions]
+    try:
+        aws_client = aws_data.AWSRegionClient(region, logger)
+        on_demand_prices = storage.get_on_demand_prices(region)
         
-        for future in concurrent.futures.as_completed(futures):
-            try:
-                # obtenemos los datos que faltan y la region que se ha comprobado imprime el resultado
-                missing_tuples, region = future.result()
-                storage.insert_missing_tuples(region, missing_tuples)
+        existing_prices = {tuple(record[0:3]) for record in on_demand_prices}
+        all_prices = {(region, instance_type, product_description)
+                        for instance_type in aws_client.instance_types
+                        for product_description in aws_client.product_description}
+        
+        missing_prices = all_prices - existing_prices
+        
+        logger.info(f"A total of {len(missing_prices)} on demand prices are missing for region {region}")
+        logger.info(f"Missing prices: {missing_prices}")
+        logger.info(f"Existing prices: {existing_prices}")
+        
+        return len(missing_prices) == 0
+                
+    except Exception as e:
+        logger.error(f"An error occurred: {e}", exc_info=True)
+        return False
 
-            except Exception as e:
-                logger.error(f"An error occurred: {e}", exc_info=True)
-                return False
-    return True
+
+def main(start_time: datetime or bool, end_time: datetime or bool, storage: storage.Storage() = None) -> bool:
+    logger = get_logger()
+    logger.info(f"Starting execution at {datetime.now()}")
+    
+    if not start_time and not end_time:
+        start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+        end_time = datetime.now().replace(minute=0, second=0, microsecond=0)
+    elif start_time and end_time:
+        start_time = start_time.replace(minute=0, second=0, microsecond=0)
+        end_time = end_time.replace(minute=0, second=0, microsecond=0)
+
+    # TODO: change timezone if needed
+    tz = pytz.timezone('Europe/Madrid')
+    start_time = tz.localize(start_time)
+    end_time = tz.localize(end_time)
+    logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
+    
+    if not storage:
+        storage = postgres.PostgresClient(logger)
+    
+    try:
+        regions = aws_data.get_regions()
+        regions = ['ap-northeast-3']
+        logger.info(f"Got the following regions: {regions}")
+        
+        return check_integrity_on_demand(storage, regions[0], logger)
+               
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
+            futures = [executor.submit(check_integrity_spot, storage, region, start_time, end_time, logger) for region in regions]
+            
+        for future in concurrent.futures.as_completed(futures):
+            # obtenemos los datos que faltan y la region que se ha comprobado imprime el resultado
+            missing_tuples, region, stats = future.result()
+             # storage.insert_missing_tuples(region, missing_tuples)
+            return missing_tuples, region
+                    
+        return True
+    
+    except Exception as e:
+        logger.error(f"An error occurred: {e}", exc_info=True)
+        return False
 
 
 if __name__ == "__main__":
-    """
-    Entry point for the script. Parses command line arguments and starts the integrity check.
-    """
+    logger = get_logger()
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()
-    parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH")
+    parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.")
     parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
     args = parser.parse_args()
-
+    
     if args.local:
         storage = local.LocalStorage(args.local, logger)
     else:
         storage = postgres.PostgresClient(logger)
-        
-    start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
-    end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
     
-    if main(storage, start_time, end_time):
-        exit(0)
-    else:
+    if not args.start and args.end:
+        logger.error("Start time must be provided if end time is provided")
         exit(1)
+    
+    start_time, end_time = False, False
+    if args.start:
+        if not args.end:
+            args.end = datetime.now()
+  
+        start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
+        end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
+    
+    if not main(start_time, end_time, storage):  
+        # main returned False -> something went wrong
+        exit(1)
+    
+    # everything went well
+    exit(0)
+    
+    

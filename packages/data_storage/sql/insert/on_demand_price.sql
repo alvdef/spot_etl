@@ -4,3 +4,4 @@ VALUES
 ON CONFLICT (region, instance_type, product_description) DO UPDATE
 SET 
     on_demand_price = EXCLUDED.on_demand_price;
+    

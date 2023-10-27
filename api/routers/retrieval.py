@@ -18,11 +18,12 @@ async def start_retrieval(
     user_id: str = Depends(verify_token),
     start: str | None = None, 
     end: str | None = None,
+    on_demand: bool | None = False
 ):
     # invalid format handled there
     start, end = handle_dates(start, end)    
     try:
-        task_manager.submit_task(user_id, retrieval_main, start, end)
+        task_manager.submit_task(user_id, retrieval_main, start, end, on_demand)
         
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))

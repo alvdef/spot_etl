@@ -1,9 +1,10 @@
 from fastapi import FastAPI
 
-from .routers import retrieval
+from .routers import retrieval, control
 
 app = FastAPI()
 app.include_router(retrieval.router)
+app.include_router(control.router)
 
 
 @app.get("/")
