@@ -23,7 +23,7 @@ class PostgresClient(Storage):
         try: 
             # self.conn = DatabaseManager.get_connection(host, user, password, dbname)
             self.conn = DatabaseManager.get_connection()
-            self.log.info(f"Got pool connection")
+            # self.log.info(f"Got pool connection")
         except:
             self.log.error(f"Error getting pool connection from the database", exc_info=True)
             self.conn = None
@@ -60,8 +60,6 @@ class PostgresClient(Storage):
                     query += f" AND price_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
                 if end_time:
                     query += f" AND price_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
-                if not start_time and not end_time:
-                    raise Exception("price_timestamp provided without start or end")
                 if not start_time and end_time:
                     raise Exception("price_timestamp end provided without start")
             if retrieval_timestamp:
@@ -70,8 +68,6 @@ class PostgresClient(Storage):
                     query += f" AND retrieval_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
                 if end_time:
                     query += f" AND retrieval_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
-                if not start_time and not end_time:
-                    raise Exception("retrieval_timestamp provided without start or end")
                 if not start_time and end_time:
                     raise Exception("retrieval_timestamp end provided without start")
 
@@ -85,7 +81,7 @@ class PostgresClient(Storage):
             return []
     
     def get_on_demand_prices(self, region: str = None, instance_type: str = None, product_description: str = None, 
-                   spot_price: float = None) -> 'list[tuple]':
+                   on_demand_price: float = None) -> 'list[tuple]':
         try:
             cursor = self.conn.cursor()
             
@@ -97,8 +93,8 @@ class PostgresClient(Storage):
                 query += f" AND instance_type = '{instance_type}'"
             if product_description:
                 query += f" AND product_description = '{product_description}'"
-            if spot_price is not None:
-                query += f" AND spot_price = {spot_price}"
+            if on_demand_price is not None:
+                query += f" AND on_demand_price = {on_demand_price}"
 
             cursor.execute(query)
             results = cursor.fetchall()
@@ -157,7 +153,6 @@ class PostgresClient(Storage):
         try:
             cursor = self.conn.cursor()
             
-            self.log.info(prices[0])
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/on_demand_price.sql")
             cursor.executemany(open(insert_file, "r").read(), prices)
             
@@ -238,6 +233,23 @@ class PostgresClient(Storage):
             cursor = self.conn.cursor()
             
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/price_stats.sql")      
+            cursor.executemany(open(insert_file, "r").read(), stats)
+            
+            self.conn.commit()
+            total_rows = cursor.rowcount
+            self.log.info(f"Inserted {total_rows} stats.")
+            
+            return total_rows
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in insert_price_stats: {e}")
+            return 0
+
+    def insert_price_frequency(self, stats: 'list[tuple]') -> int:
+        try:
+            cursor = self.conn.cursor()
+            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/price_frequency.sql")      
             cursor.executemany(open(insert_file, "r").read(), stats)
             
             self.conn.commit()

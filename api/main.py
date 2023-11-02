@@ -1,10 +1,13 @@
 from fastapi import FastAPI
+from fastapi.security import OAuth2PasswordBearer
 
-from .routers import retrieval, control, get_data
+from .routers import get_data, task
 
 app = FastAPI()
-app.include_router(retrieval.router)
-app.include_router(control.router)
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+app.include_router(task.router)
 app.include_router(get_data.router)
 
 

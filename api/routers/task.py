@@ -1,41 +1,56 @@
 from fastapi import APIRouter, HTTPException, Depends
 
 from scripts.data_retriever import main as retrieval_main
+from scripts.data_control import main as control_main
+from scripts.analytics import main as stats_main
 
 from ..dependencies import verify_token
 from ..utils import handle_dates
 from api import task_manager
 
 router = APIRouter(
-    prefix="/retrieval",
-    tags=["retrieval"],
+    prefix="/task",
+    tags=["retrieval, control, analytics"],
     # dependencies=[Depends(get_token_header)],
-    responses={404: {"description": "Not found"}},
+    responses={404: {"description": "Not found."}},
 )
 
-@router.get("/start")
-async def start_retrieval(
+@router.get("/start/{task}")
+async def start_task(
+    task: str,
     user_id: str = Depends(verify_token),
     start: str | None = None, 
     end: str | None = None,
-    on_demand: bool | None = False
+    
+    on_demand: bool | None = False,
+    analysis_operation: str | None = None
 ):
     # invalid format handled there
-    start, end = handle_dates(start, end)    
+    start, end = handle_dates(start, end)   
     try:
-        task_manager.submit_task(user_id, retrieval_main, start, end, on_demand)
+        if task == "retrieval":
+            task_manager.submit_task(user_id, retrieval_main, start, end, on_demand)
+        elif task == "control":
+            task_manager.submit_task(user_id, control_main, start, end)
+        elif task == "analytics":
+            if analysis_operation is None:
+                raise HTTPException(status_code=400, detail="No analysis operation provided")
+            
+            task_manager.submit_task(user_id, stats_main, analysis_operation, start, end)
+        else:
+            raise HTTPException(status_code=400, detail=f"Invalid task: {task}")
         
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))    
+        raise HTTPException(status_code=500, detail=str(e))
 
     return {"message": "Task started"}
 
 
 @router.get("/stop")
-async def stop_retrieval(
+async def stop_task(
     user_id: str = Depends(verify_token),
 ):
     try:
@@ -51,7 +66,7 @@ async def stop_retrieval(
         
         
 @router.get("/status")
-async def retrieval_status(
+async def status_task(
     user_id: str = Depends(verify_token),
 ):
     try:

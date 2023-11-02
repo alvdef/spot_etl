@@ -1,8 +1,10 @@
+from collections import defaultdict
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..models import AvailabilityZoneResponse, PriceQuery, SpotPriceResponse
+from ..models import SpotPriceQuery, SpotPriceResponse, OnDemandPriceQuery, OnDemandPriceResponse, ZoneListResponse
 from ..dependencies import verify_token
+from ..utils import parse_dates_query
 from api import logger
 
 from packages.data_storage import postgres
@@ -16,8 +18,8 @@ router = APIRouter(
 )
 
 
-@router.get("/prices", response_model=List[SpotPriceResponse])
-async def get_prices(query: PriceQuery) -> List:
+@router.get("/prices/spot", response_model=List[SpotPriceResponse])
+async def get_spot_prices(query: SpotPriceQuery) -> List[SpotPriceResponse]:
     try:
         storage = postgres.PostgresClient(logger)
         prices = storage.get_spot_prices(**query.model_dump())
@@ -38,3 +40,44 @@ async def get_prices(query: PriceQuery) -> List:
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/prices/ondemand", response_model=List[OnDemandPriceResponse])
+async def get_on_demand_prices(query: OnDemandPriceQuery) -> List[OnDemandPriceResponse]:
+    try:
+        storage = postgres.PostgresClient(logger)
+        prices = storage.get_on_demand_prices(**query.model_dump())
+
+        response_data = [OnDemandPriceResponse(
+            region=price[0],
+            instance_type=price[1],
+            product_description=price[2],
+            on_demand_price=price[3],
+        ) for price in prices]
+        
+        return response_data
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/availabilityzone", response_model=ZoneListResponse)
+async def get_availabilityzone() -> ZoneListResponse:
+    try:
+        storage = postgres.PostgresClient(logger)
+        spot_az, demand_az = storage.get_regions_av_zones()
+
+        # Transform demand_regions to a list of strings
+        demand_regions = [region[0] for region in demand_az]
+
+        spot_regions = defaultdict(list)
+        for region, av_zone in spot_az:
+            spot_regions[region].append(av_zone)
+
+        response_data = {
+            "on_demand": demand_regions,
+            "spot": spot_regions
+        }
+
+        return response_data
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

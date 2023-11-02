@@ -151,7 +151,6 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
         start_time = start_time.replace(minute=0, second=0, microsecond=0)
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
 
-    # TODO: change timezone if needed
     load_dotenv()
     tz = pytz.timezone(str(os.getenv('TIMEZONE')))
     start_time = tz.localize(start_time)

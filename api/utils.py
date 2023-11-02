@@ -25,9 +25,3 @@ def handle_dates(start: str or None, end: str or None) -> 'tuple[datetime, datet
             raise HTTPException(status_code=400, detail="start greater than end")
         
     return start, end
-
-def to_datetime(timestamp: str) -> datetime:
-    """
-    Given a timestamp in the format YYYY-MM-DD-HH, returns a datetime object.
-    """
-    return datetime.strptime(timestamp, "%Y-%m-%d-%H")

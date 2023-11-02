@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime
 
 class Storage():  
@@ -148,7 +149,7 @@ class Storage():
             - instance_type (str): The type of instance for which the prices were collected.
             - prod_desc (str): The product description for which the prices were collected.
             - num_prices (int): The total number of prices collected.
-            - on_demand_spot (str): A string indicating whether the prices were collected for on-demand or spot instances.
+            - spot_discount (str): A string indicating whether the prices were collected for on-demand or spot instances.
             - min (float): The minimum price collected.
             - max (float): The maximum price collected.
             - mean (float): The mean price collected.
@@ -164,6 +165,24 @@ class Storage():
         """
         pass
     
+    def insert_price_frequency(self, stats: 'list[tuple]') -> int:
+        """ Inserts the frequency of prices generated for a group of prices.
+        
+        Parameters:
+        - stats (list[tuple]): A list containing the frequency of prices generated for a group of prices. Each tuple in the list should have the following structure:
+            - region (str): The region where the prices were collected.
+            - av_zone (str): The availability zone where the prices were collected.
+            - instance_type (str): The type of instance for which the prices were collected.
+            - prod_desc (str): The product description for which the prices were collected.
+            - num_variations (int): The number of different prices collected.
+            - min_time (float): The minimum time between two consecutive prices.
+            - max_time (float): The maximum time between two consecutive prices.
+            - mean_time (float): The mean time between two consecutive prices.
+            - start_time (datetime): The start time of the period for which the prices were collected.
+            - end_time (datetime): The end time of the period for which the prices were collected.
+        """
+        pass
+
     
     def insert_retrieval_log(self, log: dict, start_time: datetime, end_time: datetime) -> None:
         """ Writes the retrieval log to the database relative to one region. This include a register for each region's number of insertions, 
@@ -197,3 +216,18 @@ class Storage():
         - end_time (datetime): The end time of the retrieval price control.
         """
         pass
+
+
+def get_regions(storage: Storage, on_demand: bool = False) -> 'list[str]':
+    spot_az, demand_reg = storage.get_regions_av_zones()
+    print(spot_az, demand_reg)
+    
+    if on_demand:
+        regions = [region[0] for region in demand_reg]
+    else:
+        for region, av_zone in spot_az:
+            regions[region].append(av_zone)
+    
+    return regions
+
+
