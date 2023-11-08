@@ -180,7 +180,7 @@ if __name__ == "__main__":
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
     
-    if not main(start_time, end_time, args.on_demand, storage):  
+    if not main(start_time, end_time, args.ondemand, storage):  
         # main returned False -> something went wrong
         exit(1)
     

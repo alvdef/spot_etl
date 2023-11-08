@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..models import SpotPriceQuery, SpotPriceResponse, OnDemandPriceQuery, OnDemandPriceResponse, ZoneListResponse
 from ..dependencies import verify_token
-from ..utils import parse_dates_query
 from api import logger
 
 from packages.data_storage import postgres

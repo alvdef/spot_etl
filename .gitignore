@@ -8,5 +8,4 @@ __pycache__
 # FILES
 .env
 .vscode
-*.json
-fj.txt
+Dockerfile
