@@ -5,6 +5,10 @@ DROP TABLE IF EXISTS control_logs;
 DROP TABLE IF EXISTS raw_spot_prices;
 DROP TABLE IF EXISTS price_retrieval;
 DROP TABLE IF EXISTS on_demand_prices;
+DROP TABLE IF EXISTS missing_prices;
+DROP TABLE IF EXISTS price_stats;
+DROP TABLE IF EXISTS price_interval_analytics;
+
 
 -- DROP TRIGGER IF EXISTS refresh_spot_prices ON price_retrieval;
 

@@ -32,9 +32,6 @@ class PostgresClient(Storage):
     def __del__(self):
         DatabaseManager.release_connection(self.conn)
         
-    def __del__(self):
-        DatabaseManager.release_connection(self.conn)
-
 
     def get_spot_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
                    spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
@@ -74,6 +71,7 @@ class PostgresClient(Storage):
             cursor.execute(query)
             results = cursor.fetchall()
             
+            cursor.close()
             return results
             
         except (psycopg2.Error, Exception) as e:
@@ -99,6 +97,7 @@ class PostgresClient(Storage):
             cursor.execute(query)
             results = cursor.fetchall()
             
+            cursor.close()
             return results
         
         except (psycopg2.Error, Exception) as e:
@@ -118,7 +117,9 @@ class PostgresClient(Storage):
             cursor.execute(on_demand_query)
             on_demand_results = cursor.fetchall()
             
+            cursor.close()
             return spot_results, on_demand_results
+        
         except:
             self.log.error(f"Error retrieving regions and availability zones", exc_info=True)
             return []
@@ -143,7 +144,27 @@ class PostgresClient(Storage):
             cursor.execute(query_previous_prices)
             previous_prices = cursor.fetchall()  # Fetch the price retrieval data
 
+            cursor.close()
             return last_prices, previous_prices
+
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_spot_prices_curation: {e}", exc_info=True)
+            return [], []
+        
+    def get_missing_prices(self, start: datetime, end: datetime, region: str = None):
+        try:
+            cursor = self.conn.cursor()
+            query = f"SELECT region, av_zone, instance_type, product_description, retrieval_timestamp " \
+                    f"FROM missing_prices " \
+                    f"WHERE price_timestamp >= '{start}' AT TIME ZONE 'UTC' AND price_timestamp < '{end}' AT TIME ZONE 'UTC'"
+            if region:
+                query += f" AND region = '{region}"    
+            
+            cursor.execute(query)
+            missing_prices = cursor.fetchall()  # Fetch the raw spot prices data
+
+            cursor.close()
+            return missing_prices
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_spot_prices_curation: {e}", exc_info=True)
@@ -160,6 +181,7 @@ class PostgresClient(Storage):
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} on_demand prices into the database")
             
+            cursor.close()
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
@@ -177,6 +199,7 @@ class PostgresClient(Storage):
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} completed prices into the database for timestamp \"{timestamp}\"")
             
+            cursor.close()
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
@@ -197,6 +220,7 @@ class PostgresClient(Storage):
             total_rows = cursor.rowcount
             self.log.info(f"Registered {total_rows} missing tuples into the database for region \"{region}\"")
             
+            cursor.close()
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
@@ -221,6 +245,7 @@ class PostgresClient(Storage):
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} rows into the database for region \"{region}\"")
             
+            cursor.close()
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
@@ -239,6 +264,7 @@ class PostgresClient(Storage):
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} stats.")
             
+            cursor.close()
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
@@ -256,6 +282,7 @@ class PostgresClient(Storage):
             total_rows = cursor.rowcount
             self.log.info(f"Inserted {total_rows} stats.")
             
+            cursor.close()
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
@@ -278,6 +305,7 @@ class PostgresClient(Storage):
             ))
             
             self.conn.commit()
+            cursor.close()
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_retrieval_log: {e}")
@@ -298,6 +326,7 @@ class PostgresClient(Storage):
             ))
 
             self.conn.commit()
+            cursor.close()
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_missing_spot_prices_log: {e}")
