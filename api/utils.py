@@ -23,5 +23,8 @@ def handle_dates(start: str or None, end: str or None) -> 'tuple[datetime, datet
         end = datetime.strptime(end, "%Y-%m-%d-%H")
         if start > end:
             raise HTTPException(status_code=400, detail="start greater than end")
+        now = datetime.now()
+        if start > now or end > now:
+            raise HTTPException(status_code=400, detail="start or end is greater than current datetime")
         
     return start, end

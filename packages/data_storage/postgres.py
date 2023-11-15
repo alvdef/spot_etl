@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 import psycopg2.pool
 import os
 from dotenv import load_dotenv
+import pytz
 
 from .storage import Storage
 from ..empty_logger import empty_logger
@@ -25,7 +26,7 @@ class PostgresClient(Storage):
             self.conn = DatabaseManager.get_connection()
             # self.log.info(f"Got pool connection")
         except:
-            self.log.error(f"Error getting pool connection from the database", exc_info=True)
+            self.log.error(f"Error getting pool connection from the database")
             self.conn = None
         
         
@@ -75,7 +76,7 @@ class PostgresClient(Storage):
             return results
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error retrieving data: {e}", exc_info=True)
+            self.log.error(f"Error retrieving data: {e}")
             return []
     
     def get_on_demand_prices(self, region: str = None, instance_type: str = None, product_description: str = None, 
@@ -101,7 +102,7 @@ class PostgresClient(Storage):
             return results
         
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error retrieving data: {e}", exc_info=True)
+            self.log.error(f"Error retrieving data: {e}")
             return []
     
     def get_regions_av_zones(self) -> 'tuple[list, list]':
@@ -121,9 +122,9 @@ class PostgresClient(Storage):
             return spot_results, on_demand_results
         
         except:
-            self.log.error(f"Error retrieving regions and availability zones", exc_info=True)
+            self.log.error(f"Error retrieving regions and availability zones")
             return []
-    
+
 
     def get_spot_price_curation(self, start: datetime) -> 'tuple[list, list]':
         # retieval es una hora menos que start (el ultimo retrieval que se hizo)
@@ -148,27 +149,65 @@ class PostgresClient(Storage):
             return last_prices, previous_prices
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_spot_prices_curation: {e}", exc_info=True)
+            self.log.error(f"Error in get_spot_prices_curation: {e}")
             return [], []
         
-    def get_missing_prices(self, start: datetime, end: datetime, region: str = None):
+    def get_missing_prices(self, spot: bool, start: datetime, end: datetime, region: str = None):
         try:
             cursor = self.conn.cursor()
             query = f"SELECT region, av_zone, instance_type, product_description, retrieval_timestamp " \
                     f"FROM missing_prices " \
-                    f"WHERE price_timestamp >= '{start}' AT TIME ZONE 'UTC' AND price_timestamp < '{end}' AT TIME ZONE 'UTC'"
+                    f"WHERE spot='{spot}' AND retrieval_timestamp >= '{start}' AT TIME ZONE 'UTC' AND retrieval_timestamp < '{end}' AT TIME ZONE 'UTC'"
             if region:
-                query += f" AND region = '{region}"    
+                query += f" AND region = '{region}'"    
             
             cursor.execute(query)
             missing_prices = cursor.fetchall()  # Fetch the raw spot prices data
+            missing_prices = [list(price[:4]) + [price[4].replace(tzinfo=pytz.utc)] for price in missing_prices]
 
             cursor.close()
             return missing_prices
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_spot_prices_curation: {e}", exc_info=True)
-            return [], []
+            self.log.error(f"Error in get_spot_prices_curation: {e}")
+            return []
+        
+    def get_non_existent_prices(self, spot: bool, region: str=None):
+        try:
+            cursor = self.conn.cursor()
+            query = f"SELECT region, av_zone, instance_type, product_description " \
+                    f"FROM non_existent_prices WHERE spot = '{spot}'"
+            if region:
+                query += f" AND region = '{region}'"
+            
+            cursor.execute(query)
+            non_existent_prices = cursor.fetchall()  # Fetch the raw spot prices data
+
+            cursor.close()
+            return non_existent_prices
+
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_non_existent_prices: {e}")
+            return []
+        
+    def insert_non_existent_prices(self, region: str, prices: 'list[tuple]', spot: bool):
+        try:
+            cursor = self.conn.cursor()
+            
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/non_existent_price.sql")
+            cursor.executemany(open(insert_file, "r").read(), [(spot,) + price for price in prices])
+            
+            self.conn.commit()
+            total_rows = cursor.rowcount
+            self.log.info(f"Inserted {total_rows} non existent prices for region \"{region}\"")
+            
+            cursor.close()
+            return total_rows
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in insert_non_existent_prices: {e}")
+            return 0
+    
 
     def insert_on_demand_prices(self, prices: 'list[tuple]') -> int:
         try:
@@ -185,7 +224,7 @@ class PostgresClient(Storage):
             return total_rows
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_on_demand_prices: {e}", exc_info=True)
+            self.log.error(f"Error in insert_on_demand_prices: {e}")
             return 0
     
     def insert_curated_ids(self, ids: 'list[int]', timestamp: datetime) -> int:
@@ -344,16 +383,17 @@ class DatabaseManager:
             user = str(os.getenv('DB_USER'))
             password = str(os.getenv('DB_PASSWORD'))
             dbname = str(os.getenv('DB_NAME'))
-            
             cls._pool = psycopg2.pool.SimpleConnectionPool(5, 35, 
                 host=host, 
                 user=user, 
                 password=password, 
                 dbname=dbname
             )
+
             cls.init_db()
             
-        return cls._pool.getconn()
+        conn = cls._pool.getconn()
+        return conn
 
     @classmethod
     def init_db(cls):
@@ -383,4 +423,5 @@ class DatabaseManager:
 
     @classmethod
     def release_connection(cls, conn):
-        cls._pool.putconn(conn)
+        if cls._pool:
+            cls._pool.putconn(conn)

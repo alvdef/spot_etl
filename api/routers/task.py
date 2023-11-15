@@ -22,14 +22,14 @@ async def start_task(
     start: str | None = None, 
     end: str | None = None,
     
-    on_demand: bool | None = False,
+    ondemand: bool | None = False,
     analysis_operation: str | None = None
 ):
     # invalid format handled there
     start, end = handle_dates(start, end)   
     try:
         if task == "retrieval":
-            task_manager.submit_task(user_id, retrieval_main, start, end, on_demand)
+            task_manager.submit_task(user_id, retrieval_main, start, end, ondemand)
         elif task == "control":
             task_manager.submit_task(user_id, control_main, start, end)
         elif task == "analytics":

@@ -76,8 +76,7 @@ def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'li
     region = records[0][1]
     
     # Create a set of existing tuples from the records
-    existing_tuples = {(region, record[2], record[3], record[4], retreival_timestamp) for record in records}
-    
+    existing_tuples = {(record[1], record[2], record[3], record[4], record[7]) for record in records}
     # Create a set of all possible tuples
     all_tuples = {(region, availability_zone[-1], instance_type, product_description, retreival_timestamp) 
                   for instance_type in instance_types 
@@ -131,7 +130,7 @@ def check_integrity_spot(storage, region: str, start_time: datetime, end_time: d
             all_missing_tuples.update(missing_tuples)
             all_stats.update(stats)
         
-        all_stats['prop_missing'] = all_stats['missing'] / all_stats['total']
+        all_stats['prop_missing'] = all_stats['missing'] / all_stats['total'] if all_stats['total'] != 0 else 0
 
         return all_missing_tuples, region, all_stats
                 

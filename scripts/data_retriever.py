@@ -69,8 +69,8 @@ def complete_data(storage: storage.Storage, timestamp: datetime, logger=empty_lo
         # necesito descartar los duplicados que pertenecen a previous_prices
         last_prices, previous_prices = storage.get_spot_price_curation(timestamp)
         
-        last_prices_tuples = set((p[1:4]) for p in last_prices)
-        filtered_previous = [price for price in previous_prices if (price[1:4] not in last_prices_tuples)]
+        last_prices_tuples = set((p[1:5]) for p in last_prices)
+        filtered_previous = [price for price in previous_prices if (price[1:5] not in last_prices_tuples)]
 
         combined_prices = last_prices + filtered_previous
         combined_ids = [price[0] for price in combined_prices]
