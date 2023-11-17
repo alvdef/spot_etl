@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from datetime import datetime
 
 class SpotPriceQuery(BaseModel):
+    id: int | None = None
     region: str | None = None
     av_zone: str | None = None
     instance_type: str | None = None
@@ -14,6 +15,7 @@ class SpotPriceQuery(BaseModel):
     
     
 class SpotPriceResponse(BaseModel):
+    id: int
     region: str
     av_zone: str
     instance_type: str

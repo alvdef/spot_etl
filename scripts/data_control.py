@@ -12,7 +12,7 @@ from packages.empty_logger import empty_logger
 from .utils import get_logger, complete_data
 
 
-def infer_missing_spot_prices(records: 'list[tuple]', availability_zones: 'list[str]', 
+def infer_missing_spot_prices(records: 'list[tuple]', previous_non_existent: 'list[tuple]', availability_zones: 'list[str]', 
                               instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'tuple[set, dict]':
     """
     """
@@ -21,19 +21,24 @@ def infer_missing_spot_prices(records: 'list[tuple]', availability_zones: 'list[
     
     # Get the retrieval timestamp and region from the first record.
     # id, region, az, it, os, sp, pt, rt
-    retreival_timestamp = records[0][7]
+    retrieval_timestamp = records[0][7]
     region = records[0][1]
     
     # Create a set of existing tuples from the records
     existing_tuples = {(record[1], record[2], record[3], record[4], record[7]) for record in records}
     # Create a set of all possible tuples
-    all_tuples = {(region, availability_zone[-1], instance_type, product_description, retreival_timestamp) 
+    all_tuples = {(region, availability_zone[-1], instance_type, product_description) 
                   for instance_type in instance_types 
                   for product_description in product_descriptions 
                   for availability_zone in availability_zones}
+   # aqui filtro (all_tuples)
+    filtered_tuples = all_tuples.difference(set(previous_non_existent))
+    all_tuples = {(tup[0], tup[1], tup[2], tup[3], retrieval_timestamp) for tup in filtered_tuples}
+
     # Get the set of missing tuples by subtracting the existing tuples from the set of all tuples
     missing_tuples = all_tuples - existing_tuples
 
+    missing_tuples = missing_tuples - previous_non_existent
     stats = {
         'total': len(all_tuples),
         'missing': len(missing_tuples),
@@ -50,8 +55,10 @@ def region_retrieval_missing_spot(region: str, timestamp: datetime, logger=empty
         
         records = storage.get_spot_prices(region=region, retrieval_timestamp=(timestamp, timestamp+timedelta(hours=1)))
         logger.info(f"Got {len(records)} spot prices from the database.")
-        
-        missing_prices, stats = infer_missing_spot_prices(records, ec2_reg.availability_zones, ec2_reg.instance_types, ec2_reg.product_description)
+        previous_non_existent = storage.get_non_existent_prices(True, region)
+
+        missing_prices, stats = infer_missing_spot_prices(records, previous_non_existent,
+                                                          ec2_reg.availability_zones, ec2_reg.instance_types, ec2_reg.product_description)
 
         logger.info(f"Fetching data for {len(missing_prices)} missing tuples for {region}")
         spot_prices = ec2_reg.get_missing_spot_prices(missing_prices, timestamp)

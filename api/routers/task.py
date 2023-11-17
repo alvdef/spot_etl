@@ -31,12 +31,13 @@ async def start_task(
         if task == "retrieval":
             task_manager.submit_task(user_id, retrieval_main, start, end, ondemand)
         elif task == "control":
-            task_manager.submit_task(user_id, control_main, start, end)
+            task_manager.submit_task(user_id, control_main, start, end, ondemand)
         elif task == "analytics":
             if analysis_operation is None:
                 raise HTTPException(status_code=400, detail="No analysis operation provided")
-            
-            task_manager.submit_task(user_id, stats_main, analysis_operation, start, end)
+            else:
+                task_manager.submit_task(user_id, stats_main, analysis_operation, start, end)
+       
         else:
             raise HTTPException(status_code=400, detail=f"Invalid task: {task}")
         
