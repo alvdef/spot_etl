@@ -54,36 +54,20 @@ CREATE TABLE IF NOT EXISTS on_demand_prices(
     CONSTRAINT on_demand_prices_on_demand_price CHECK (on_demand_price >= 0)
 );
 
-CREATE TABLE IF NOT EXISTS missing_prices (
+
+CREATE TABLE IF NOT EXISTS non_existent_prices (
     spot                BOOLEAN NOT NULL DEFAULT TRUE,
     region              TEXT NOT NULL,      -- od & sp
     av_zone             TEXT,               -- sp
     instance_type       TEXT NOT NULL,      -- od & sp
     product_description TEXT NOT NULL,      -- od & sp
-    retrieval_timestamp TIMESTAMP,          -- sp
 
     CONSTRAINT missing_prices_region CHECK (check_region_constraint(region)),  -- e.g. us-east-1
     CONSTRAINT missing_prices_instance_type CHECK (check_instance_type_constraint(instance_type)),
     CONSTRAINT missing_prices_product_description CHECK (check_product_description_constraint(product_description)),  -- e.g. Linux/UNIX, windows
-    CONSTRAINT missing_prices_retrieval_timestamp CHECK (retrieval_timestamp <= NOW()),
-    CONSTRAINT missing_prices_spot_null CHECK (spot OR (av_zone IS NULL AND retrieval_timestamp IS NULL))
+    CONSTRAINT missing_prices_spot_null CHECK (spot OR av_zone IS NULL)
 );
 
-
---------------TRIGGERS----------------
--- CREATE OR REPLACE FUNCTION refresh_spot_prices_view()
--- RETURNS TRIGGER AS $$
--- BEGIN
---     REFRESH MATERIALIZED VIEW spot_prices;
---     RETURN NEW;
--- END;
--- $$ LANGUAGE plpgsql;
-
--- DROP TRIGGER IF EXISTS refresh_spot_prices ON price_retrieval;
--- CREATE TRIGGER refresh_spot_prices
--- AFTER INSERT ON price_retrieval
--- FOR EACH STATEMENT
--- EXECUTE FUNCTION refresh_spot_prices_view();
 
 --------------INDEXES----------------
 CREATE INDEX IF NOT EXISTS retrieval_timestamp_index ON price_retrieval (price_id);

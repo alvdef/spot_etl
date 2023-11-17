@@ -1,8 +1,8 @@
 CREATE OR REPLACE FUNCTION check_region_constraint(_region TEXT) RETURNS BOOLEAN AS $$
 BEGIN
-    IF _region !~ '[a-zA-Z]{2}-[a-zA-Z]+-[0-9]+' THEN
-        RAISE EXCEPTION 'Invalid region';
-    END IF;
+    -- IF _region !~ '[a-zA-Z]{2}-[a-zA-Z]+-[0-9]+' THEN
+    --     RAISE EXCEPTION 'Invalid region';
+    -- END IF;
     
     RETURN TRUE;
 END;

@@ -1,4 +1,3 @@
-from collections import defaultdict
 from datetime import datetime
 
 class Storage():  
@@ -77,6 +76,31 @@ class Storage():
         """
         pass
     
+    def get_non_existent_prices(self, spot: bool, region: str=None) -> 'list[tuple]':
+        """ Returns a list of prices that could not be retrieved from the AWS EC2 price api. It is assumed that those
+        do not exist.
+
+        Parameters:
+        - spot (bool): Whether to fetch the non existent spot prices or the on-demand prices.
+        - region (str): Region to get the non exitent tuples from. Can be None.
+        
+        Returns:
+        - non_existent_prices(list): list of prices that could not be retreived using the AWS EC2 api.
+        """        
+        pass
+        
+    def insert_non_existent_prices(self, prices: 'list[tuple]', spot: bool) -> int:
+        """ Inserts a list of prices that could not be retreived from the AWS EC2 price api.
+        
+        Parameters:
+        - prices (list): list of tuples to insert.
+        - spot (bool): whether the prices are spot or on-demand.
+
+        Returns:
+        - num_tuples(int): number of tuples that were inserted into the database.
+        """
+        pass
+    
     def insert_on_demand_prices(self, prices: 'list[tuple]') -> int:
         """ Inserts a list of on-demand prices into the database.
         
@@ -102,22 +126,7 @@ class Storage():
         Returns:
         - num_rows(int): number of rows that were inserted into the database.
         """
-        
         pass
-    
-    def insert_missing_spot_prices(self, region: str, prices: 'list[tuple]') -> int:
-        """ Inserts a list of spot prices into the database.
-
-        Parameters:
-        - region (str): The name of the region to insert the data for. Format: region-letter (e.g. us-east-1)
-        - spot_array (list[tuple]): A list of tuples, where each tuple contains the following elements:
-            - region (str): The AWS region where the spot price was suposed to be observed. (e.g. us-east-1)
-            - av_zone (str): The availability zone where the spot price was observed. (e.g. a)
-            - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
-            - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
-            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
-
-        """
     
     def insert_spot_prices(self, region: str, spot_array: 'list[tuple]') -> int:
         """ Inserts a list of spot price data into the database.
@@ -220,7 +229,6 @@ class Storage():
 
 def get_regions(storage: Storage, on_demand: bool = False) -> 'list[str]':
     spot_az, demand_reg = storage.get_regions_av_zones()
-    print(spot_az, demand_reg)
     
     if on_demand:
         regions = [region[0] for region in demand_reg]

@@ -1,74 +1,23 @@
-import argparse
-from datetime import datetime, timedelta
-import logging
-import os
 import concurrent.futures
+import argparse
+import os
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from pandas import date_range
 import pytz
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
+from packages.empty_logger import empty_logger
+from .utils import get_logger, complete_data
 
-def get_logger() -> logging.Logger:
-    # congigure logging
-    logging.basicConfig(
-            level=logging.INFO,
-            format="%(asctime)s [%(levelname)s] %(message)s",
-            handlers=[
-                logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
-            ]
-        )
-    return logging.getLogger()
 
-def check_integrity_on_demand(storage, region: str, logger) -> bool:
+def infer_missing_spot_prices(records: 'list[tuple]', availability_zones: 'list[str]', 
+                              instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'tuple[set, dict]':
     """
-    Check the integrity of the data in the given storage and region between the given start and end times.
-
-    Args:
-        storage (str): The storage to check. Either "database" or "local".
-        region (str): The AWS region to check.
-
-    Returns:
-        Tuple containing a list of missing tuples and the region checked.
-    """
-    try:
-        aws_client = aws_data.AWSRegionClient(region, logger)
-        on_demand_prices = storage.get_on_demand_prices(region)
-        
-        existing_prices = {tuple(record[0:3]) for record in on_demand_prices}
-        all_prices = {(region, instance_type, product_description)
-                        for instance_type in aws_client.instance_types
-                        for product_description in aws_client.product_description}
-        
-        missing_prices = all_prices - existing_prices
-        
-        logger.info(f"{len(missing_prices)} on demand missing for region {region}")
-        
-        return missing_prices
-                
-    except Exception as e:
-        logger.error(f"An error occurred: {e}", exc_info=True)
-        return False
-
-
-def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'list[str]', 
-                                 instance_types: 'list[str]', product_descriptions: 'list[str]') -> 'tuple[set, dict]':
-    """
-    Given a list of saved records, a list of instance types, and a list of product descriptions, 
-    return a set of missing tuples.
-
-    Args:
-    - records (list[tuple]): A list of saved records.
-    - instance_types (list[str]): A list of instance types.
-    - product_descriptions (list[str]): A list of product descriptions.
-        
-    Returns:
-    - set[tuple]: A set of missing tuples.
-    - dict: A dictionary containing the nº of tuples (including missing and existing) and the number of missing tuples.
     """
     if not records:
-        return set(), {'region': None, 'on_storage': 0, 'num_combos': 0, 'num_missing_combos': 0, 'num_duplicates': 0}
+        return set(), {'total': 0, 'missing': 0}
     
     # Get the retrieval timestamp and region from the first record.
     # id, region, az, it, os, sp, pt, rt
@@ -82,64 +31,60 @@ def get_missing_spot_prices_hour(records: 'list[tuple]', availability_zones: 'li
                   for instance_type in instance_types 
                   for product_description in product_descriptions 
                   for availability_zone in availability_zones}
-    
     # Get the set of missing tuples by subtracting the existing tuples from the set of all tuples
     missing_tuples = all_tuples - existing_tuples
-    
+
     stats = {
         'total': len(all_tuples),
         'missing': len(missing_tuples),
     }
-    
     return missing_tuples, stats
 
 
-
-def check_integrity_spot(storage, region: str, start_time: datetime, end_time: datetime, logger) -> tuple:
+def region_retrieval_missing_spot(region: str, timestamp: datetime, logger=empty_logger.EmptyLogger()) -> 'tuple[str, list, dict]':
     """
-    Check the integrity of the data in the given storage and region between the given start and end times.
-
-    Args:
-        storage (str): The storage to check. Either "database" or "local".
-        region (str): The AWS region to check.
-        start_time (datetime): The start time to check from.
-        end_time (datetime): The end time to check until.
-
-    Returns:
-        Tuple containing a list of missing tuples and the region checked.
     """
     try:
-        aws_client = aws_data.AWSRegionClient(region, logger)
+        storage = postgres.PostgresClient(logger)
+        ec2_reg = aws_data.AWSRegionClient(region, logger)
         
-        futures = []
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            for start in date_range(start=start_time, end=end_time, freq='H'):
-                end = start + timedelta(hours=1)
-                logger.info(f"Retrieving spot prices for {region} from {start} to {end}")
-                futures += [executor.submit(storage.get_spot_prices, region=region, retrieval_timestamp=(start, end))]
-            
-        all_stats = {'total': 0, 'missing': 0}
-        all_missing_tuples = set()
-        for future in concurrent.futures.as_completed(futures):
-            spot_prices = future.result()
-            if not spot_prices: continue
-            
-            missing_tuples, stats = get_missing_spot_prices_hour(spot_prices,
-                aws_client.availability_zones, aws_client.instance_types, aws_client.product_description)
-            
-            all_missing_tuples.update(missing_tuples)
-            all_stats.update(stats)
+        records = storage.get_spot_prices(region=region, retrieval_timestamp=(timestamp, timestamp+timedelta(hours=1)))
+        logger.info(f"Got {len(records)} spot prices from the database.")
         
-        all_stats['prop_missing'] = all_stats['missing'] / all_stats['total'] if all_stats['total'] != 0 else 0
+        missing_prices, stats = infer_missing_spot_prices(records, ec2_reg.availability_zones, ec2_reg.instance_types, ec2_reg.product_description)
 
-        return all_missing_tuples, region, all_stats
-                
+        logger.info(f"Fetching data for {len(missing_prices)} missing tuples for {region}")
+        spot_prices = ec2_reg.get_missing_spot_prices(missing_prices, timestamp)
+        
+        if spot_prices:
+            logger.info(f"Got {len(spot_prices)} missing prices for {region}")
+        else:
+            logger.info(f"No missing prices on {region}. Tuples didn't correspond to a real instance.")
+        
+        non_existent = []
+        for missing_price in missing_prices:
+            exists = any(missing_price[0:4] == spot_price[0:4] for spot_price in spot_prices)
+            if not exists:
+                non_existent.append(missing_price[0:4])
+
+        stats = {
+            'region': region,
+            'num_combinations': stats['total'],     # num posibles combinaciones de tuplas 
+            'num_missing': len(missing_prices) if missing_prices else 0, # num combinaciones que faltan en la bbdd
+            'num_retrieved': len(spot_prices) if spot_prices else 0,   # num precios recogidos de los missing_prices
+            'num_non_existent': len(non_existent) if non_existent else 0, # num precios construidos, pero que no existen (no existe ese so para esa instancia, etc)
+        }
+        logger.info(stats)
+        return region, spot_prices, non_existent, stats
+    
     except Exception as e:
-        logger.error(f"An error occurred: {e}", exc_info=True)
-        return False
+        logger.error(f"Error in region_retrieval_missing_spot ({region}): {e}", exc_info=True)
+        return region, [], [], {'region': region, 'num_combinations':0, 'num_missing':0, 'num_prices': 0, 'num_non_existent': 0}
 
-
+  
 def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
+    """
+    """
     logger = get_logger()
     logger.info(f"Starting execution at {datetime.now()}")
     
@@ -149,11 +94,6 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
     elif start_time and end_time:
         start_time = start_time.replace(minute=0, second=0, microsecond=0)
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
-
-    load_dotenv()
-    tz = pytz.timezone(str(os.getenv('TIMEZONE')))
-    start_time = tz.localize(start_time)
-    end_time = tz.localize(end_time)
     
     if not storage:
         storage = postgres.PostgresClient(logger)
@@ -162,35 +102,51 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
         regions = aws_data.get_regions()
         logger.info(f"Got the following regions: {regions}")
         
-        num_missing = 0
+        msg = ""
         if on_demand:
-            logger.info(f"Checking missing on demand prices")
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                futures = [executor.submit(check_integrity_on_demand, storage, region, logger) for region in regions]
-            
-            for future in concurrent.futures.as_completed(futures):
-                missing_tuples = future.result()
-                num_missing += storage.insert_missing_on_demand_tuples(missing_tuples)
-
+            raise Exception("On demand completer not implemented.")            
+        
         else:
-            logger.info(f"Checking missing spot prices from {start_time} to {end_time}")
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                # comprobamos la integridad de los datos por regiones, lanzamos un thread para cada una
-                futures = [executor.submit(check_integrity_spot, storage, region, start_time, end_time, logger) for region in regions]
+            load_dotenv()
+            tz = pytz.timezone(str(os.getenv('TIMEZONE')))
+            start_time = tz.localize(start_time)
+            end_time = tz.localize(end_time)
+            logger.info(f"Completing spot prices from {start_time} to {end_time}")
             
-            all_stats = dict()
+            new_prices = 0
+            non_existent_prices = 0
+            with concurrent.futures.ThreadPoolExecutor() as exec:
+                futures = [exec.submit(region_retrieval_missing_spot, region, start_time, logger) for region in regions]
+                          
             for future in concurrent.futures.as_completed(futures):
-                # obtenemos los datos que faltan y la region que se ha comprobado imprime el resultado
-                missing_tuples, region, stats = future.result()
-                all_stats[region] = stats
-                num_missing += storage.insert_missing_spot_prices(region, missing_tuples)
-                storage.insert_missing_spot_prices_log(region, stats, start_time, end_time)
-
-        logger.info(f"Checked {len(regions)} regions. Found {num_missing} missing tuples. Spot: {not on_demand}")
-        return f"Checked {len(regions)} regions. Found {num_missing} missing tuples. Spot: {not on_demand}"
-    
-    except Exception as e:
-        logger.error(f"An error occurred: {e}", exc_info=True)
+                region, spot_prices, non_existent, stats = future.result()
+                logger.info(f"Got spot and missing prices from {region}")
+                new_prices += storage.insert_spot_prices(region, spot_prices)
+                non_existent_prices += storage.insert_non_existent_prices(region, non_existent, True)
+                # storage.insert_completer_log(stats, start_time, end_time)
+            
+            logger.info(f"Retrieved {new_prices} missing prices ({start_time})")
+            total_prices = 0
+            if new_prices != 0:
+                for timestamp in date_range(start=start_time, end=end_time, freq='H'):
+                    timestamp = timestamp.astimezone(pytz.utc)
+                    logger.info(f"Completing data for {timestamp}")
+                    num_new = complete_data(storage, timestamp, logger)
+                    # si todos los precios tenian asignado el retrieval, no insertara nada. cuando eso pase
+                    # no tiene sentido seguir actualizando los precios
+                    if num_new == 0:
+                        break
+                    else:
+                        total_prices += num_new
+                    
+            msg = f"For {len(regions)} regions, retrieved {new_prices} missing prices ({start_time}). " \
+                  f"Registered {non_existent_prices} non existent prices. Added retrieval timestamp to {total_prices} prices."
+        
+        logger.info(msg)
+        return msg
+            
+    except Exception as e:  
+        logger.error(f"Error on main: {e}", exc_info=True)
         return False
 
 
@@ -202,6 +158,7 @@ if __name__ == "__main__":
     parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.")
     parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
     parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
+    parser.add_argument("-od", "--ondemand", type=bool, default=False, help="retreives on demand prices instead")
     args = parser.parse_args()
     
     if args.local:
@@ -221,7 +178,7 @@ if __name__ == "__main__":
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
     
-    if not main(start_time, end_time, storage):  
+    if not main(start_time, end_time, args.ondemand, storage):  
         # main returned False -> something went wrong
         exit(1)
     

@@ -1,7 +1,6 @@
 import concurrent.futures
 import argparse
 import os
-import logging
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from pandas import date_range
@@ -10,17 +9,8 @@ import pytz
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
 from packages.empty_logger import empty_logger
+from .utils import get_logger, complete_data
 
-def get_logger() -> logging.Logger:
-    # congigure logging
-    logging.basicConfig(
-            level=logging.INFO,
-            format="%(asctime)s [%(levelname)s] %(message)s",
-            handlers=[
-                logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
-            ]
-        )
-    return logging.getLogger()
 
 def retrieval_on_demand(storage, regions: list, logger):
     on_demand_prices = aws_data.on_demand_prices(regions, logger)
@@ -62,25 +52,6 @@ def region_retrieval_spot(region: str, start_time: datetime, end_time: datetime,
     except Exception as e:
         logger.error(f"Error in region_retrieval ({region}): {e}", exc_info=True)
         return region, [], {'region': region, 'num_prices': 0, 'num_az': 0, 'num_it': 0}
-
-
-def complete_data(storage: storage.Storage, timestamp: datetime, logger=empty_logger.EmptyLogger()) -> None:
-    try:
-        # necesito descartar los duplicados que pertenecen a previous_prices
-        last_prices, previous_prices = storage.get_spot_price_curation(timestamp)
-        
-        last_prices_tuples = set((p[1:5]) for p in last_prices)
-        filtered_previous = [price for price in previous_prices if (price[1:5] not in last_prices_tuples)]
-
-        combined_prices = last_prices + filtered_previous
-        combined_ids = [price[0] for price in combined_prices]
-        
-        num = storage.insert_curated_ids(combined_ids, timestamp)
-        return num
-    
-    except Exception as e:
-        logger.error(f"An error occurred in complete_data: {e}", exc_info=True)
-        return False
   
 
 def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:

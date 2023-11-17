@@ -32,16 +32,34 @@ class PostgresClient(Storage):
         
     def __del__(self):
         DatabaseManager.release_connection(self.conn)
-        
 
-    def get_spot_prices(self, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
+
+    def get_last_price(self):
+        try:
+            cursor = self.conn.cursor()
+            query = f"SELECT * FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
+            
+            cursor.execute(query)
+            result = cursor.fetchall()
+            
+            cursor.close()
+            return None if not result else self.get_spot_prices(id=result[0][0])[0]
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_last_price: {e}")
+            return None
+
+
+    def get_spot_prices(self, id: int = None, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
                    spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
                    retrieval_timestamp: 'tuple[datetime, datetime]' = None) -> 'list[tuple]':
         try:
             cursor = self.conn.cursor()
             
-            query = "SELECT * FROM spot_prices WHERE 1=1"  # Start with a valid SQL query.
+            query = "SELECT id, region, av_zone, instance_type, product_description, spot_price, price_timestamp AT TIME ZONE 'UTC' AS utc_price_timestamp, retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM spot_prices WHERE 1=1"  # Start with a valid SQL query.
             # Check each parameter and add corresponding conditions to the query.
+            if id:
+                query += f" AND id = '{id}'"
             if region:
                 query += f" AND region = '{region}'"
             if av_zone:
@@ -79,6 +97,7 @@ class PostgresClient(Storage):
             self.log.error(f"Error retrieving data: {e}")
             return []
     
+    
     def get_on_demand_prices(self, region: str = None, instance_type: str = None, product_description: str = None, 
                    on_demand_price: float = None) -> 'list[tuple]':
         try:
@@ -104,6 +123,7 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error retrieving data: {e}")
             return []
+    
     
     def get_regions_av_zones(self) -> 'tuple[list, list]':
         try:
@@ -151,27 +171,8 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_spot_prices_curation: {e}")
             return [], []
-        
-    def get_missing_prices(self, spot: bool, start: datetime, end: datetime, region: str = None):
-        try:
-            cursor = self.conn.cursor()
-            query = f"SELECT region, av_zone, instance_type, product_description, retrieval_timestamp " \
-                    f"FROM missing_prices " \
-                    f"WHERE spot='{spot}' AND retrieval_timestamp >= '{start}' AT TIME ZONE 'UTC' AND retrieval_timestamp < '{end}' AT TIME ZONE 'UTC'"
-            if region:
-                query += f" AND region = '{region}'"    
-            
-            cursor.execute(query)
-            missing_prices = cursor.fetchall()  # Fetch the raw spot prices data
-            missing_prices = [list(price[:4]) + [price[4].replace(tzinfo=pytz.utc)] for price in missing_prices]
-
-            cursor.close()
-            return missing_prices
-
-        except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_spot_prices_curation: {e}")
-            return []
-        
+    
+    
     def get_non_existent_prices(self, spot: bool, region: str=None):
         try:
             cursor = self.conn.cursor()
@@ -189,12 +190,13 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_non_existent_prices: {e}")
             return []
-        
+    
+    
     def insert_non_existent_prices(self, region: str, prices: 'list[tuple]', spot: bool):
         try:
             cursor = self.conn.cursor()
             
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/non_existent_price.sql")
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/non_existent_prices.sql")
             cursor.executemany(open(insert_file, "r").read(), [(spot,) + price for price in prices])
             
             self.conn.commit()
@@ -208,7 +210,7 @@ class PostgresClient(Storage):
             self.log.error(f"Error in insert_non_existent_prices: {e}")
             return 0
     
-
+    
     def insert_on_demand_prices(self, prices: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
@@ -226,6 +228,7 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_on_demand_prices: {e}")
             return 0
+    
     
     def insert_curated_ids(self, ids: 'list[int]', timestamp: datetime) -> int:
         try:
@@ -246,34 +249,13 @@ class PostgresClient(Storage):
             return 0
 
 
-    def insert_missing_spot_prices(self, region: str, prices: 'list[tuple]') -> int:
-        # (region, availability_zone[-1], instance_type, product_description, retreival_timestamp)
-        try:
-            cursor = self.conn.cursor()
-            
-            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/missing_spot_prices.sql")
-            
-            cursor.executemany(open(insert_file, "r").read(), prices)
-            
-            self.conn.commit()
-            total_rows = cursor.rowcount
-            self.log.info(f"Registered {total_rows} missing tuples into the database for region \"{region}\"")
-            
-            cursor.close()
-            return total_rows
-            
-        except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_missing_spot_prices: {e}")
-            return 0
-
-
     def insert_spot_prices(self, region: str, spot_array: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
             
             if len(spot_array[0]) == 6:
                 insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/raw_spot_price.sql")            
-            elif len(spot_array[0] == 7):
+            elif len(spot_array[0]) == 7:
                 insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/complete_spot_price.sql")
             else:
                 raise Exception("Invalid number of elements in spot price tuple")
@@ -290,8 +272,8 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_spot_prices: {e}")
             return 0
-            
-              
+
+    
     def insert_price_stats(self, stats: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
@@ -310,6 +292,7 @@ class PostgresClient(Storage):
             self.log.error(f"Error in insert_price_stats: {e}")
             return 0
 
+    
     def insert_price_frequency(self, stats: 'list[tuple]') -> int:
         try:
             cursor = self.conn.cursor()
@@ -389,7 +372,6 @@ class DatabaseManager:
                 password=password, 
                 dbname=dbname
             )
-
             cls.init_db()
             
         conn = cls._pool.getconn()
@@ -414,9 +396,9 @@ class DatabaseManager:
             schema_files.remove(init_file)
             
             for file in schema_files:    
-                cursor.execute(open(file, "r").read())
-                
+                cursor.execute(open(file, "r").read()) 
             conn.commit()
+            cursor.close()
 
         finally:
             cls.release_connection(conn)

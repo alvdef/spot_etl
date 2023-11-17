@@ -163,7 +163,7 @@ class AWSRegionClient:
         return spot_prices
     
     
-    def get_missing_spot_prices_hour(self, records: 'list[tuple]') -> 'list[tuple]':
+    def get_missing_spot_prices(self, records: 'list[tuple]', retreival_timestamp: datetime) -> 'list[tuple]':
         """
         Retrieves missing spot prices for a given list of records.
 
@@ -173,22 +173,26 @@ class AWSRegionClient:
         Returns:
         - A list of tuples containing the retrieved spot prices and their retrieval timestamps.
         """
-        def add_retrieval_timestamp(record: tuple, timestamp: datetime) -> tuple:
+        def add_retrieval_timestamp(record: tuple) -> tuple:
             record = list(record)
-            return tuple(record.append(timestamp))
+            record.append(retreival_timestamp.strftime('%Y-%m-%d %H:%M:%S'))
+            return tuple(record)
         
         try:
             prices = []
-            with concurrent.futures.ThreadPoolExecutor as executor:
+            with concurrent.futures.ThreadPoolExecutor() as executor:
                 # reg, av_zone, instance_type, product_description, retrerival_timestamp
                 futures = []
                 for record in records:
+                    if record[4] != retreival_timestamp:
+                        raise Exception(f"Incorrect retreival timestamp provided. {record[4]} vs. ret={retreival_timestamp}")
+                    
                     ec2_client = boto3.client('ec2', region_name=self.region)
-                    futures += [executor.submit(self.__request_spot_info, ec2_client, record[2], record[3], record[4], record[4]+timedelta(hours=1), record[1])]
+                    futures += [executor.submit(self.__request_spot_info_missing, ec2_client, record[2], record[3], record[4], self.region+record[1])]
 
             for future in concurrent.futures.as_completed(futures):
-                prices.append(add_retrieval_timestamp(future.result()))
-
+                if future.result() is not None:
+                    prices.append(add_retrieval_timestamp(future.result()))
             return prices
         
         except Exception as e:
@@ -197,7 +201,8 @@ class AWSRegionClient:
 
 
     @staticmethod
-    def __request_spot_info(ec2_client: boto3.client, instance_types: 'list[str]', prod_desc: 'list[str]', start_time: datetime, end_time: datetime, av_zone: str = None) -> 'list[tuple]':
+    def __request_spot_info(ec2_client: boto3.client, instance_types: 'list[str]', prod_desc: 'list[str]', 
+                            start_time: datetime, end_time: datetime, av_zone: str = None) -> 'list[tuple]':
         '''
         Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
         
@@ -222,23 +227,50 @@ class AWSRegionClient:
         def date_ok(start_time: datetime, end_time: datetime, timestamp: datetime) -> bool:
             return start_time <= timestamp < end_time
 
-    
         while True:
             response = ec2_client.describe_spot_price_history(**describe_args)
             for price_info in response['SpotPriceHistory']:
+                print(response['SpotPriceHistory'])
                 if date_ok(start_time, end_time, price_info['Timestamp']):
+                    print(price_info)
                     si_price.append(format_tuple(price_info))
             
             if 'NextToken' not in response or response['NextToken'] == "" \
                 or si_price[-1][5] < end_time.strftime('%Y-%m-%d %H:%M:%S'):
                 break
             describe_args['NextToken'] = response['NextToken']
-
+        
         if (len(si_price) >= 2):
             return si_price[:-1]
         else:
             return []
+
+    @staticmethod
+    def __request_spot_info_missing(ec2_client: boto3.client, instance_types: str, prod_desc: str, 
+                                    timestamp: datetime, availability_zone: str) -> 'list[tuple]':
+        '''
+        Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
         
+        Parameters:
+        - ec2_client: A boto3 EC2 client object.
+        
+        Returns:
+        - List of tuples containing the new spot prices for the specified region.
+        '''
+        describe_args = {
+            'InstanceTypes': [instance_types],
+            'ProductDescriptions': [prod_desc],
+            'EndTime': timestamp,
+            'AvailabilityZone': availability_zone
+        }
+
+        # solo hacemos una iteracion. necesitamos un precio. si conseguimos más bien, sino da igual
+        response = ec2_client.describe_spot_price_history(**describe_args)
+        if response['SpotPriceHistory']:
+            return format_tuple(response['SpotPriceHistory'][0])
+        else:
+            return None        
+
 
 def on_demand_prices(regions, logger) -> list:
     file_names = __get_on_demand_files(regions, logger)
@@ -288,18 +320,18 @@ def __get_on_demand_files(regions, logger):
                 
             price_lists_data.append(price_list)
 
-    missing_regions = [region for region in regions if region not in regions_that_appear]
-    logger.info(f"Missing regions: {missing_regions}")
+    # missing_regions = [region for region in regions if region not in regions_that_appear]
+    # logger.info(f"Missing regions: {missing_regions}")
     urls = []
     for price_list in price_lists_data:
         response = client.get_price_list_file_url(
             PriceListArn=price_list['PriceListArn'],
             FileFormat='CSV'
         )
-        url = response['Url']
-        region = url.split('/')[-2]
-        if region in regions:
-            urls.append(response['Url'])
+        # url = response['Url']
+        # eregion = url.split('/')[-2]
+        # if region in regions:
+        urls.append(response['Url'])
     
     logger.info(urls)
     
@@ -309,7 +341,7 @@ def __get_on_demand_files(regions, logger):
         logger.info(f"Downloading {len(urls)} files to {temp_dir}")
         file_paths = pool.starmap(download_file, [(url, temp_dir) for url in urls])
 
-    logger.info("finished downloading")
+    logger.info("Finished downloading")
     return file_paths
 
 def download_file(url, temp_dir):

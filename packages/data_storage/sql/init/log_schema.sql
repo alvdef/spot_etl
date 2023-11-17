@@ -1,4 +1,6 @@
 CREATE TABLE IF NOT EXISTS retrieval_logs (
+    -- guardar identificador del proceso. identificador+entrada de base de datos (cualquier num autoincremental)
+    -- guardar si es bajo demanda o no, si ha terminado, etc
     region          TEXT NOT NULL,
     num_prices      INTEGER NOT NULL,
     num_az          INTEGER NOT NULL,
