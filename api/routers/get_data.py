@@ -67,21 +67,12 @@ async def get_on_demand_prices(query: OnDemandPriceQuery) -> List[OnDemandPriceR
 async def get_availabilityzone() -> ZoneListResponse:
     try:
         storage = postgres.PostgresClient(logger)
-        spot_az, demand_az = storage.get_regions_av_zones()
+        spot, ondemand = storage.get_regions_av_zones()
 
-        # Transform demand_regions to a list of strings
-        demand_regions = [region[0] for region in demand_az]
-
-        spot_regions = defaultdict(list)
-        for region, av_zone in spot_az:
-            spot_regions[region].append(av_zone)
-
-        response_data = {
-            "on_demand": demand_regions,
-            "spot": spot_regions
+        return {
+            "on_demand": ondemand,
+            "spot": spot
         }
-
-        return response_data
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -93,7 +84,6 @@ async def get_lastretreival() -> SpotPriceResponse:
         price = storage.get_last_price()
         if not price:
             raise HTTPException(status_code=400, detail='No price found')
-        print(price)
         response_data = SpotPriceResponse(
             id=price[0],
             region=price[1],
@@ -105,6 +95,16 @@ async def get_lastretreival() -> SpotPriceResponse:
             retrieval_timestamp=price[7]
         )
         return response_data
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/overview")
+async def overview():
+    try:
+        storage = postgres.PostgresClient(logger)
+        res = storage.overview()
+        return res
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

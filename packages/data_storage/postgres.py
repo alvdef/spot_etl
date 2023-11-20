@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
 import psycopg2.pool
 import os
@@ -128,18 +129,30 @@ class PostgresClient(Storage):
     def get_regions_av_zones(self) -> 'tuple[list, list]':
         try:
             cursor = self.conn.cursor()
-            
+
             spot_query = "SELECT DISTINCT region, av_zone FROM spot_prices"
             on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
             
             cursor.execute(spot_query)
             spot_results = cursor.fetchall()
-
+            
             cursor.execute(on_demand_query)
             on_demand_results = cursor.fetchall()
-            
+
             cursor.close()
-            return spot_results, on_demand_results
+            
+            # Transform demand_regions to a list of strings
+            demand_regions = [region[0] for region in on_demand_results]
+            
+            spot_regions = defaultdict(list)
+            for region, av_zone in spot_results:
+                spot_regions[region].append(av_zone)
+            
+            self.log.info(demand_regions)
+            self.log.info(spot_regions)
+
+
+            return demand_regions, spot_regions
         
         except:
             self.log.error(f"Error retrieving regions and availability zones")
@@ -191,6 +204,63 @@ class PostgresClient(Storage):
             self.log.error(f"Error in get_non_existent_prices: {e}")
             return []
     
+    
+    def get_num_prices(self, spot: bool, region: str = None):
+        try:
+            cursor = self.conn.cursor()
+            
+            table = "raw_spot_prices" if spot else "on_demand_prices"
+            query = f"SELECT COUNT(*) FROM {table}"
+            if query:
+                query += f" WHERE region='{region}'"
+            
+            cursor.execute(query)
+            result = cursor.fetchone()
+
+            cursor.close()
+            return result[0]
+        
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_num_prices: {e}")
+
+
+    def get_instance_type(self, spot: bool, region: str = None):
+        try:
+            cursor = self.conn.cursor()
+
+            table = "raw_spot_prices" if spot else "on_demand_prices"
+            query = f"SELECT DISTINCT instance_type FROM {table}"
+            if region:
+                query += f" WHERE region='{region}'"
+            
+            cursor.execute(query)
+            result = cursor.fetchall()
+
+            cursor.close()
+            return result
+        
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_instance_type: {e}")
+
+
+    def get_product_description(self, spot: bool, region: str = None):
+        try:
+            cursor = self.conn.cursor()
+            
+            table = "raw_spot_prices" if spot else "on_demand_prices"
+            query = f"SELECT DISTINCT product_description FROM {table}"
+            if region:
+                query += f" WHERE region='{region}'"
+            
+            cursor.execute(query)
+            result = cursor.fetchall()
+
+            cursor.close()
+            return result
+        
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_product_description: {e}")
+   
     
     def insert_non_existent_prices(self, region: str, prices: 'list[tuple]', spot: bool):
         try:
@@ -333,27 +403,68 @@ class PostgresClient(Storage):
             self.log.error(f"Error in insert_retrieval_log: {e}")
     
     
-    def insert_missing_spot_prices_log(self, region: str, stats: dict, start_time: datetime, end_time: datetime) -> None:
+    def insert_non_existent_prices_log(self, region: str, stats: dict, start_time: datetime, spot: bool) -> None:
         try:
             cursor = self.conn.cursor()
             
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log_control.sql")
             cursor.execute(open(insert_file, "r").read(), (
+                spot,
                 region,
-                stats['total'],
-                stats['missing'],
-                stats['prop_missing'],
+                stats['num_combinations'],
+                stats['num_missing'],
+                stats['num_retrieved'],
+                stats['num_non_existent'],
                 start_time,
-                end_time
             ))
 
             self.conn.commit()
             cursor.close()
             
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_missing_spot_prices_log: {e}")
+            self.log.error(f"Error in insert_non_existent_prices_log: {e}")
+
+
+    def overview(self):
+        try:
+            overview = {
+                'spot': {
+                    'num_regions': 0,
+                    'num_az': 0,
+                    'num_instance_type': 0,
+                    'num_product_description': 0,
+                    'prices': defaultdict(int)
+                },
+                'ondemand': {
+                    'num_regions': 0,
+                    'num_instance_type': 0,
+                    'num_product_description': 0,
+                    'prices': defaultdict(int)
+                }
+            }
+            ondemand, spot = self.get_regions_av_zones()
+
+            # spot
+            overview['spot']['num_regions'] = len(spot)
+            overview['spot']['num_instance_type'] = len(self.get_instance_type(spot=True))
+            overview['spot']['num_product_description'] = len(self.get_product_description(spot=True))
+            for region, azs in spot.items():
+                overview['spot']['num_az'] += len(azs)
+                overview['spot']['prices'][region] = self.get_num_prices(spot=True, region=region)
+
+            # ondemand
+            overview['ondemand']['num_regions'] = len(ondemand)
+            overview['ondemand']['num_instance_type'] = len(self.get_instance_type(spot=False))
+            overview['ondemand']['num_product_description'] = len(self.get_product_description(spot=False))
+            for region in spot.keys():
+                overview['ondemand']['prices'][region] = self.get_num_prices(spot=False, region=region)
+
+            return overview
             
-        
+        except (Exception) as e:
+            self.log.error(f"Error in overview: {e}")
+
+     
 class DatabaseManager:
     _pool = None
 
@@ -366,7 +477,7 @@ class DatabaseManager:
             user = str(os.getenv('DB_USER'))
             password = str(os.getenv('DB_PASSWORD'))
             dbname = str(os.getenv('DB_NAME'))
-            cls._pool = psycopg2.pool.SimpleConnectionPool(5, 35, 
+            cls._pool = psycopg2.pool.ThreadedConnectionPool(5, 35, 
                 host=host, 
                 user=user, 
                 password=password, 
@@ -375,6 +486,9 @@ class DatabaseManager:
             cls.init_db()
             
         conn = cls._pool.getconn()
+        if conn is None:
+            raise Exception('Connection failed')
+
         return conn
 
     @classmethod
@@ -399,6 +513,10 @@ class DatabaseManager:
                 cursor.execute(open(file, "r").read()) 
             conn.commit()
             cursor.close()
+
+        except Exception as e:
+            print(e)
+            raise e
 
         finally:
             cls.release_connection(conn)
