@@ -2,6 +2,7 @@ import logging
 import os
 
 from packages.api_tasks import api_tasks
+import datetime
 
 if not os.path.exists('logs'):
     os.makedirs('logs')
@@ -18,3 +19,4 @@ logger = logging.getLogger()
 
 task_manager = api_tasks.get_task_manager()
 
+service_start = datetime.datetime.utcnow()

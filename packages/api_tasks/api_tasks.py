@@ -49,6 +49,28 @@ class TaskManager:
         -user_id (Any): The user_id of the task.
         """
         del self.__tasks[user_id]
+
+    def task_status_summary(self) -> dict:
+        """
+        Returns a dictionary with counts of different task statuses.
+
+        Returns:
+        - dict: A dictionary containing counts of finished, running, failed, and cancelled tasks.
+        """
+        status_counts = {'finished': 0, 'running': 0, 'failed': 0, 'cancelled': 0}
+        
+        for task_id, task in self.__tasks.items():
+            if task.done():
+                if task.cancelled():
+                    status_counts['cancelled'] += 1
+                elif task.exception():
+                    status_counts['failed'] += 1
+                else:
+                    status_counts['finished'] += 1
+            else:
+                status_counts['running'] += 1
+        
+        return status_counts
     
     
     def submit_task(self, user_id, task, *args):
