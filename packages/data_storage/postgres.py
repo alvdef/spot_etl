@@ -125,39 +125,6 @@ class PostgresClient(Storage):
             self.log.error(f"Error retrieving data: {e}")
             return []
     
-    
-    def get_regions_av_zones(self) -> 'tuple[list, list]':
-        try:
-            cursor = self.conn.cursor()
-
-            spot_query = "SELECT DISTINCT region, av_zone FROM spot_prices"
-            on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
-            
-            cursor.execute(spot_query)
-            spot_results = cursor.fetchall()
-            
-            cursor.execute(on_demand_query)
-            on_demand_results = cursor.fetchall()
-
-            cursor.close()
-            
-            # Transform demand_regions to a list of strings
-            demand_regions = [region[0] for region in on_demand_results]
-            
-            spot_regions = defaultdict(list)
-            for region, av_zone in spot_results:
-                spot_regions[region].append(av_zone)
-            
-            self.log.info(demand_regions)
-            self.log.info(spot_regions)
-
-
-            return demand_regions, spot_regions
-        
-        except:
-            self.log.error(f"Error retrieving regions and availability zones")
-            return []
-
 
     def get_spot_price_curation(self, start: datetime) -> 'tuple[list, list]':
         # retieval es una hora menos que start (el ultimo retrieval que se hizo)
@@ -203,7 +170,69 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_non_existent_prices: {e}")
             return []
+
     
+    def get_av_zones(self, region: str = None) -> 'tuple[list, list]':
+        try:
+            cursor = self.conn.cursor()
+
+            spot_query = "SELECT DISTINCT region, av_zone FROM spot_prices"
+            on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
+            if region:
+                spot_query += f" WHERE region='{region}'"    
+                on_demand_query += f" WHERE region='{region}'"    
+
+            cursor.execute(spot_query)
+            spot_results = cursor.fetchall()
+            cursor.close()
+           
+            if region:
+                spot_az = [tuple[1] for tuple in spot_results]
+            else:
+                spot_az = defaultdict(list)
+                for region, av_zone in spot_results:
+                    spot_az[region].append(av_zone)
+                spot_az = dict(spot_az)
+                    
+            return spot_az
+        
+        except:
+            self.log.error(f"Error retrieving regions and availability zones")
+            return []
+    
+
+    def get_regions(self, spot: bool = None):
+        try:
+            cursor = self.conn.cursor()
+
+            spot_query = "SELECT DISTINCT region FROM spot_prices"
+            on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
+            
+            if spot is True or spot is None:
+                cursor.execute(spot_query)
+                spot_results = cursor.fetchall()
+
+                spot_regions = [region[0] for region in spot_results]
+
+            if spot is False or spot is None:
+                cursor.execute(on_demand_query)
+                on_demand_results = cursor.fetchall()
+
+                demand_regions = [region[0] for region in on_demand_results]
+
+            cursor.close()
+            
+            if spot is None:
+                return [spot_regions, demand_regions]
+            elif spot is True:
+                return spot_regions
+            elif spot is False:
+                return demand_regions
+        
+        except:
+            self.log.error(f"Error in get_regions")
+            return []
+
     
     def get_num_prices(self, spot: bool, region: str = None):
         try:
@@ -211,7 +240,7 @@ class PostgresClient(Storage):
             
             table = "raw_spot_prices" if spot else "on_demand_prices"
             query = f"SELECT COUNT(*) FROM {table}"
-            if query:
+            if region:
                 query += f" WHERE region='{region}'"
             
             cursor.execute(query)
@@ -224,7 +253,7 @@ class PostgresClient(Storage):
             self.log.error(f"Error in get_num_prices: {e}")
 
 
-    def get_instance_type(self, spot: bool, region: str = None):
+    def get_instance_types(self, spot: bool, region: str = None):
         try:
             cursor = self.conn.cursor()
 
@@ -235,15 +264,16 @@ class PostgresClient(Storage):
             
             cursor.execute(query)
             result = cursor.fetchall()
-
             cursor.close()
-            return result
+            
+            its = [it[0] for it in result]
+            return its
         
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_instance_type: {e}")
+            self.log.error(f"Error in get_instance_types: {e}")
 
 
-    def get_product_description(self, spot: bool, region: str = None):
+    def get_product_descriptions(self, spot: bool, region: str = None):
         try:
             cursor = self.conn.cursor()
             
@@ -254,12 +284,13 @@ class PostgresClient(Storage):
             
             cursor.execute(query)
             result = cursor.fetchall()
-
             cursor.close()
-            return result
+
+            pds = [pd[0] for pd in result]
+            return pds
         
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_product_description: {e}")
+            self.log.error(f"Error in get_product_descriptions: {e}")
    
     
     def insert_non_existent_prices(self, region: str, prices: 'list[tuple]', spot: bool):
@@ -442,21 +473,22 @@ class PostgresClient(Storage):
                     'prices': defaultdict(int)
                 }
             }
-            ondemand, spot = self.get_regions_av_zones()
+            ondemand_regions = self.get_regions(spot=False)
+            spot_regions = self.get_av_zones()
 
             # spot
-            overview['spot']['num_regions'] = len(spot)
-            overview['spot']['num_instance_type'] = len(self.get_instance_type(spot=True))
-            overview['spot']['num_product_description'] = len(self.get_product_description(spot=True))
-            for region, azs in spot.items():
+            overview['spot']['num_regions'] = len(spot_regions)
+            overview['spot']['num_instance_type'] = len(self.get_instance_types(spot=True))
+            overview['spot']['num_product_description'] = len(self.get_product_descriptions(spot=True))
+            for region, azs in spot_regions.items():
                 overview['spot']['num_az'] += len(azs)
                 overview['spot']['prices'][region] = self.get_num_prices(spot=True, region=region)
 
             # ondemand
-            overview['ondemand']['num_regions'] = len(ondemand)
-            overview['ondemand']['num_instance_type'] = len(self.get_instance_type(spot=False))
-            overview['ondemand']['num_product_description'] = len(self.get_product_description(spot=False))
-            for region in spot.keys():
+            overview['ondemand']['num_regions'] = len(ondemand_regions)
+            overview['ondemand']['num_instance_type'] = len(self.get_instance_types(spot=False))
+            overview['ondemand']['num_product_description'] = len(self.get_product_descriptions(spot=False))
+            for region in ondemand_regions:
                 overview['ondemand']['prices'][region] = self.get_num_prices(spot=False, region=region)
 
             return overview

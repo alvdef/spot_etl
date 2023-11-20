@@ -7,6 +7,7 @@ DROP TABLE IF EXISTS price_retrieval CASCADE;
 DROP TABLE IF EXISTS on_demand_prices CASCADE;
 DROP TABLE IF EXISTS price_stats CASCADE;
 DROP TABLE IF EXISTS price_interval_analytics CASCADE;
+DROP TABLE IF EXISTS missing_prices CASCADE;
 
 
 -- DROP TRIGGER IF EXISTS refresh_spot_prices ON price_retrieval;

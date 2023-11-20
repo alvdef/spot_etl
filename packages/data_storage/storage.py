@@ -225,17 +225,3 @@ class Storage():
         - end_time (datetime): The end time of the retrieval price control.
         """
         pass
-
-
-def get_regions(storage: Storage, on_demand: bool = False) -> 'list[str]':
-    spot_az, demand_reg = storage.get_regions_av_zones()
-    
-    if on_demand:
-        regions = [region[0] for region in demand_reg]
-    else:
-        for region, av_zone in spot_az:
-            regions[region].append(av_zone)
-    
-    return regions
-
-

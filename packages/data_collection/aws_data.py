@@ -230,9 +230,7 @@ class AWSRegionClient:
         while True:
             response = ec2_client.describe_spot_price_history(**describe_args)
             for price_info in response['SpotPriceHistory']:
-                print(response['SpotPriceHistory'])
                 if date_ok(start_time, end_time, price_info['Timestamp']):
-                    print(price_info)
                     si_price.append(format_tuple(price_info))
             
             if 'NextToken' not in response or response['NextToken'] == "" \

@@ -38,7 +38,6 @@ def infer_missing_spot_prices(records: 'list[tuple]', previous_non_existent: 'li
     # Get the set of missing tuples by subtracting the existing tuples from the set of all tuples
     missing_tuples = all_tuples - existing_tuples
 
-    missing_tuples = missing_tuples - previous_non_existent
     stats = {
         'total': len(all_tuples),
         'missing': len(missing_tuples),
@@ -106,14 +105,16 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
         storage = postgres.PostgresClient(logger)
     
     try:
-        regions = aws_data.get_regions()
-        logger.info(f"Got the following regions: {regions}")
-        
         msg = ""
         if on_demand:
+            regions = storage.get_regions(spot=False)
+            logger.info(f"Got the following on demand regions: {regions}")
             raise Exception("On demand completer not implemented.")            
         
         else:
+            regions = storage.get_regions(spot=True)
+            logger.info(f"Got the following spot regions: {regions}")
+            
             load_dotenv()
             tz = pytz.timezone(str(os.getenv('TIMEZONE')))
             start_time = tz.localize(start_time)
@@ -130,7 +131,7 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
                 logger.info(f"Got spot and missing prices from {region}")
                 new_prices += storage.insert_spot_prices(region, spot_prices)
                 non_existent_prices += storage.insert_non_existent_prices(region, non_existent, True)
-                # storage.insert_completer_log(stats, start_time, end_time)
+                # storage.insert_control_log(region, stats, start_time)
             
             logger.info(f"Retrieved {new_prices} missing prices ({start_time})")
             total_prices = 0
@@ -158,7 +159,7 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
 
 
 if __name__ == "__main__":
-    logger = get_logger()
+    print()
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()
