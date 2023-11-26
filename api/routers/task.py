@@ -27,16 +27,17 @@ async def start_task(
 ):
     # invalid format handled there
     start, end = handle_dates(start, end)   
+    task_id = get_task_id(user_id, task)
     try:
         if task == "retrieval":
-            task_manager.submit_task(user_id, retrieval_main, start, end, ondemand)
+            task_manager.submit_task(task_id, user_id, retrieval_main, start, end, ondemand)
         elif task == "control":
-            task_manager.submit_task(user_id, control_main, start, end, ondemand)
+            task_manager.submit_task(task_id, user_id, control_main, start, end, ondemand)
         elif task == "analytics":
             if analysis_operation is None:
                 raise HTTPException(status_code=400, detail="No analysis operation provided")
             else:
-                task_manager.submit_task(user_id, stats_main, analysis_operation, start, end)
+                task_manager.submit_task(task_id, user_id, stats_main, analysis_operation, start, end)
        
         else:
             raise HTTPException(status_code=400, detail=f"Invalid task: {task}")

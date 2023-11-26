@@ -456,6 +456,20 @@ class PostgresClient(Storage):
             self.log.error(f"Error in insert_non_existent_prices_log: {e}")
 
 
+    def new_task(self, user_id: str, task: str) -> str:
+        try:
+            cursor = self.conn.cursor()
+            query = f"INSERT INTO task_logs (user, task_type) VALUES ({user_id}, {task}) "
+        
+            cursor.execute(query)
+            id = cursor.fetchone()
+            cursor.close()
+
+
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in new_task: {e}")
+
+
     def overview(self):
         try:
             overview = {

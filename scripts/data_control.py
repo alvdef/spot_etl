@@ -57,7 +57,7 @@ def region_retrieval_missing_spot(region: str, timestamp: datetime, logger=empty
         previous_non_existent = storage.get_non_existent_prices(True, region)
 
         missing_prices, stats = infer_missing_spot_prices(records, previous_non_existent,
-                                                          ec2_reg.availability_zones, ec2_reg.instance_types, ec2_reg.product_description)
+                                    ec2_reg.availability_zones, ec2_reg.instance_types, ec2_reg.product_description)
 
         logger.info(f"Fetching data for {len(missing_prices)} missing tuples for {region}")
         spot_prices = ec2_reg.get_missing_spot_prices(missing_prices, timestamp)

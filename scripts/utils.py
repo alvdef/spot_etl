@@ -6,11 +6,11 @@ from packages.data_storage import storage
 from packages.empty_logger import empty_logger
 
 
-def get_logger() -> logging.Logger:
+def get_logger(process_id: str) -> logging.Logger:
     # congigure logging
     logging.basicConfig(
             level=logging.INFO,
-            format="%(asctime)s [%(levelname)s] %(message)s",
+            format="%(asctime)s [%(levelname)s] [ID: %{process_id}s] %(message)s",
             handlers=[
                 logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
             ]
