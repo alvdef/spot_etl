@@ -1,12 +1,7 @@
-from datetime import datetime, timedelta
 import logging
 import os
-from pandas import date_range
 
-import pytz
 from packages.data_storage import postgres
-
-
 
 def get_logger() -> logging.Logger:
     # congigure logging
