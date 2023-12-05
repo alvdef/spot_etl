@@ -54,7 +54,7 @@ def region_retrieval_spot(region: str, start_time: datetime, end_time: datetime,
         return region, [], {'region': region, 'num_prices': 0, 'num_az': 0, 'num_it': 0}
   
 
-def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
+def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -66,8 +66,8 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
     Returns:
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
-    logger = get_logger()
-    logger.info(f"Starting execution at {datetime.now()}")
+    logger = get_logger(task_id)
+    logger.info(f"Starting execution at {datetime.now()} for {task_id}")
    
     if not start_time and not end_time:
         start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
@@ -103,7 +103,7 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
             for future in concurrent.futures.as_completed(futures):
                 region, spot_prices, reg_stats = future.result()
                 new_prices += storage.insert_spot_prices(region, spot_prices)   
-                storage.insert_retrieval_log(reg_stats, start_time, end_time)      
+                storage.insert_retrieval_log(task_id, reg_stats, start_time, end_time)      
                 
             logger.info(f"Retrieved {new_prices} prices from {start_time} to {end_time}")
             total_prices = 0

@@ -4,7 +4,6 @@ import os
 from pandas import date_range
 
 import pytz
-from packages.data_collection import aws_data
 from packages.data_storage import postgres
 
 
@@ -23,10 +22,12 @@ def get_logger() -> logging.Logger:
 
 def main():
     logger = get_logger()
-    pg = postgres.PostgresClient(logger)
+    pg = postgres.PostgresClient(logger=logger)
 
-    pg.overview()    
-
+    pg.create_user('alvaro.defrancisco03@gmail.com', ['data', 'task'])
+    
+    print(pg.get_user('alvaro.defrancisco03@gmail.com'))
+    
 
 if __name__ == "__main__":
     main()

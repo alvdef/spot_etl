@@ -10,21 +10,10 @@ from collections import defaultdict
 
 from packages.data_collection import aws_data
 from packages.data_storage import local, postgres, storage
+from .utils import get_logger
 
 
 DECILE_PERCENTILES = range(10, 100, 10)
-
-def get_logger() -> logging.Logger:
-    # congigure logging
-    logging.basicConfig(
-            level=logging.INFO,
-            format="%(asctime)s [%(levelname)s] %(message)s",
-            handlers=[
-                logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
-            ]
-        )
-    return logging.getLogger()
-
 
 def group_data(data: list, group_keys: list, value_key: int) -> list:
     grouped_data = defaultdict(list)
@@ -150,7 +139,7 @@ def get_data(task_name: str, region: str, retrieval_timestamp: 'tuple[datetime, 
     return region, spot_prices, on_demand_prices
     
 
-def main(task_name: str, start_time: datetime or bool, end_time: datetime or bool, storage: storage.Storage() = None) -> bool:
+def main(task_id: str, task_name: str, start_time: datetime or bool, end_time: datetime or bool, storage: storage.Storage() = None) -> bool:
     """
     This function calculates and stores the price statistics for the specified time range and storage type.
 
@@ -162,8 +151,8 @@ def main(task_name: str, start_time: datetime or bool, end_time: datetime or boo
     Returns:
     - bool: True if the calculations are completed successfully. False otherwise.
     """
-    logger = get_logger()
-    logger.info(f"Starting execution at {datetime.now()}")    
+    logger = get_logger(task_id)
+    logger.info(f"Starting execution at {datetime.now()} for {task_id}")
     
     if not start_time and not end_time:
         start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)

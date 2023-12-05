@@ -14,7 +14,7 @@ logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
         handlers=[
-            logging.FileHandler(f"./logs/{os.path.splitext(os.path.basename(__file__))[0]}.log"),
+            logging.FileHandler(f"./logs/api.log"),
         ]
     )
 logger = logging.getLogger()

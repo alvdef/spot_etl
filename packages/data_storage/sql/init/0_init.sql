@@ -39,3 +39,30 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- token generation
+CREATE SEQUENCE IF NOT EXISTS token_counter_seq;
+CREATE TABLE IF NOT EXISTS tokens (
+    token      TEXT PRIMARY KEY
+);
+
+CREATE OR REPLACE FUNCTION generate_token() RETURNS TEXT AS $$
+DECLARE
+    sys_ticks TEXT;
+    counter TEXT;
+    generated_token TEXT;
+BEGIN
+    LOOP
+        SELECT clock_timestamp() INTO sys_ticks;
+        SELECT nextval('token_counter_seq') INTO counter;
+        SELECT md5(sys_ticks) || lpad(to_hex(counter::integer), 8, '0') INTO generated_token;
+
+        -- Exit loop if token does not already exist
+        IF NOT EXISTS (SELECT 1 FROM tokens WHERE token = generated_token) THEN
+            EXIT;
+        END IF;
+    END LOOP;
+
+    INSERT INTO tokens (token) VALUES (generated_token);
+    RETURN generated_token;
+END;
+$$ LANGUAGE plpgsql;

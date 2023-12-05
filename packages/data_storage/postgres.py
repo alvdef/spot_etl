@@ -26,9 +26,10 @@ class PostgresClient(Storage):
             # self.conn = DatabaseManager.get_connection(host, user, password, dbname)
             self.conn = DatabaseManager.get_connection()
             # self.log.info(f"Got pool connection")
-        except:
-            self.log.error(f"Error getting pool connection from the database")
+        except Exception as e:
+            self.log.error(f"Error getting pool connection from the database, {e}")
             self.conn = None
+            raise e
         
         
     def __del__(self):
@@ -52,8 +53,8 @@ class PostgresClient(Storage):
 
 
     def get_spot_prices(self, id: int = None, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
-                   spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
-                   retrieval_timestamp: 'tuple[datetime, datetime]' = None) -> 'list[tuple]':
+                        spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
+                        retrieval_timestamp: 'tuple[datetime, datetime]' = None, limit: int = None, offset: int = None) -> 'list[tuple]':
         try:
             cursor = self.conn.cursor()
             
@@ -88,6 +89,11 @@ class PostgresClient(Storage):
                 if not start_time and end_time:
                     raise Exception("retrieval_timestamp end provided without start")
 
+            if limit:
+                query += f" LIMIT {limit}"
+            if offset:
+                query += f" OFFSET {offset}"
+            
             cursor.execute(query)
             results = cursor.fetchall()
             
@@ -100,7 +106,7 @@ class PostgresClient(Storage):
     
     
     def get_on_demand_prices(self, region: str = None, instance_type: str = None, product_description: str = None, 
-                   on_demand_price: float = None) -> 'list[tuple]':
+                             on_demand_price: float = None, limit: int = None, offset: int = None) -> 'list[tuple]':
         try:
             cursor = self.conn.cursor()
             
@@ -115,6 +121,11 @@ class PostgresClient(Storage):
             if on_demand_price is not None:
                 query += f" AND on_demand_price = {on_demand_price}"
 
+            if limit:
+                query += f" LIMIT {limit}"
+            if offset:
+                query += f" OFFSET {offset}"
+                
             cursor.execute(query)
             results = cursor.fetchall()
             
@@ -309,6 +320,7 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_non_existent_prices: {e}")
+            self.conn.rollback()  # Rollback the current transaction
             return 0
     
     
@@ -328,6 +340,7 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_on_demand_prices: {e}")
+            self.conn.rollback()  # Rollback the current transaction
             return 0
     
     
@@ -347,6 +360,7 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_curated_ids: {e}")
+            self.conn.rollback()  # Rollback the current transaction
             return 0
 
 
@@ -372,6 +386,7 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_spot_prices: {e}")
+            self.conn.rollback()  # Rollback the current transaction
             return 0
 
     
@@ -391,6 +406,7 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_price_stats: {e}")
+            self.conn.rollback()  # Rollback the current transaction
             return 0
 
     
@@ -410,21 +426,24 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_price_stats: {e}")
+            self.conn.rollback()  # Rollback the current transaction
             return 0
 
 
-    def insert_retrieval_log(self, log: dict, start_time: datetime, end_time: datetime) -> None:
+    def insert_retrieval_log(self, task_id: str, log: dict, start_time: datetime, end_time: datetime) -> None:
         try:
             cursor = self.conn.cursor()
 
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log_retrieval.sql")
             cursor.execute(open(insert_file, "r").read(), (
+                task_id,
                 log['region'],
                 log['num_prices'],
                 log['num_az'],
                 log['num_it'],
                 start_time,
-                end_time
+                end_time,
+                task_id
             ))
             
             self.conn.commit()
@@ -432,14 +451,15 @@ class PostgresClient(Storage):
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_retrieval_log: {e}")
+            self.conn.rollback()  # Rollback the current transaction
     
-    
-    def insert_non_existent_prices_log(self, region: str, stats: dict, start_time: datetime, spot: bool) -> None:
+    def insert_non_existent_prices_log(self, task_id: str, region: str, stats: dict, start_time: datetime, spot: bool) -> None:
         try:
             cursor = self.conn.cursor()
             
             insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/log_control.sql")
             cursor.execute(open(insert_file, "r").read(), (
+                task_id,
                 spot,
                 region,
                 stats['num_combinations'],
@@ -447,6 +467,7 @@ class PostgresClient(Storage):
                 stats['num_retrieved'],
                 stats['num_non_existent'],
                 start_time,
+                task_id
             ))
 
             self.conn.commit()
@@ -454,21 +475,24 @@ class PostgresClient(Storage):
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_non_existent_prices_log: {e}")
+            self.conn.rollback()  # Rollback the current transaction
 
-
-    def new_task(self, user_id: str, task: str) -> str:
+    def new_task(self, user_id: str, task: str, ip: str) -> str:
         try:
             cursor = self.conn.cursor()
-            query = f"INSERT INTO task_logs (user, task_type) VALUES ({user_id}, {task}) "
+            query = f"INSERT INTO task_logs (user_id, task_type, ip, exec_start) VALUES ('{user_id}', '{task}'::task_type, '{ip}', NOW() AT TIME ZONE 'UTC') RETURNING id;"
         
             cursor.execute(query)
-            id = cursor.fetchone()
+            task_id = cursor.fetchone()[0]
             cursor.close()
-
+            
+            self.conn.commit()
+            return task_id
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in new_task: {e}")
-
+            self.conn.rollback()  # Rollback the current transaction
+            return None
 
     def overview(self):
         try:
@@ -509,7 +533,68 @@ class PostgresClient(Storage):
             
         except (Exception) as e:
             self.log.error(f"Error in overview: {e}")
+       
+    ########################### USER ###########################        
+    def create_user(self, email: str, roles: 'list[str]' = None):
+        roles = ['data'] if roles is None else roles
+        try:
+            cursor = self.conn.cursor()
 
+            insert_file = os.path.join(os.path.dirname(__file__), "sql/insert/create_user.sql")      
+            cursor.execute(open(insert_file, "r").read(), (email, roles))
+
+            self.conn.commit()
+            cursor.close()
+            self.log.info("Created user with email " + email)
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in create_user: {e}")
+            self.conn.rollback()  # Rollback the current transaction
+    
+    
+    def get_user(self, email: str):
+        try:
+            cursor = self.conn.cursor()
+            query = f"SELECT * FROM users WHERE email='{email}'"
+        
+            cursor.execute(query)
+            user = cursor.fetchone()
+            cursor.close()
+            
+            if user is None: 
+                return None
+            
+            user = {
+                'id': user[0],
+                'email': user[1],
+                'roles': parse_pg_array(user[2]),
+                'active': user[3],
+            }
+            self.log.info(user)
+            if not user['active']:
+                return False
+            else:
+                return user
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_user: {e}")
+            raise e
+    
+    
+    def get_role(self, email: str):
+        try:
+            cursor = self.conn.cursor()
+            query = f"SELECT roles FROM users WHERE email='{email}'"
+        
+            cursor.execute(query)
+            role = cursor.fetchone()
+            cursor.close()
+            
+            return role
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_role: {e}")
+            return ()
      
 class DatabaseManager:
     _pool = None
@@ -523,11 +608,13 @@ class DatabaseManager:
             user = str(os.getenv('DB_USER'))
             password = str(os.getenv('DB_PASSWORD'))
             dbname = str(os.getenv('DB_NAME'))
+            # port = str(os.getenv('DB_PORT'))
             cls._pool = psycopg2.pool.ThreadedConnectionPool(5, 35, 
                 host=host, 
                 user=user, 
                 password=password, 
-                dbname=dbname
+                dbname=dbname,
+                # port=port
             )
             cls.init_db()
             
@@ -545,11 +632,12 @@ class DatabaseManager:
             
             init_dir = os.path.join(os.path.dirname(__file__), "sql/init")
             # initialize database
-            init_file = os.path.join(init_dir, "init.sql")
+            init_file = os.path.join(init_dir, "0_init.sql")
             if init_file:
                 cursor.execute(open(init_file, "r").read())
             else:
-                raise Exception("init.sql not found in sql/init directory. Required for setup.")
+                raise Exception(
+                    "0_init.sql not found in sql/init directory. Required for setup.")
             
             # schema files
             schema_files = [os.path.join(init_dir, f) for f in os.listdir(init_dir) if os.path.isfile(os.path.join(init_dir, f))]
@@ -571,3 +659,8 @@ class DatabaseManager:
     def release_connection(cls, conn):
         if cls._pool:
             cls._pool.putconn(conn)
+
+
+def parse_pg_array(array_str):
+    # Remove the outer curly braces and split the string into a list at the commas
+    return array_str.strip('{}').split(',')

@@ -1,26 +1,28 @@
-from fastapi import FastAPI, Depends
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import FastAPI, Depends, HTTPException
 
 from .routers import get_data, task
-from .dependencies import verify_token
+from .dependencies import data_role
 from api import service_start, task_manager
+from .auth.endpoints import auth_app
 
 app = FastAPI()
+app.mount('/auth', auth_app)
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 app.include_router(task.router)
 app.include_router(get_data.router)
 
->
+
 @app.get("/")
 async def hello_world():
     return {"message": "Hello World"}
 
 
-@app.get("/status", dependencies=[Depends(verify_token)])
-async def status():
+@app.get("/status")
+# @app.get("/status")
+async def status(roles: 'list[str]' = Depends(data_role)):
+    
     return {
-        "ServiceRunningSince": service_start,
-        "TasksStatus": task_manager.task_status_summary()
+        "serviceRunningSince": service_start,
+        "tasksStatus": task_manager.task_status_summary()
     }

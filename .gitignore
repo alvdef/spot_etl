@@ -4,6 +4,7 @@
 /test_scripts
 /tests
 __pycache__
+/myenv
 
 # FILES
 .env

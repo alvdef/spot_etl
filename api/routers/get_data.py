@@ -1,27 +1,29 @@
-from collections import defaultdict
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ..models import SpotPriceQuery, SpotPriceResponse, OnDemandPriceQuery, OnDemandPriceResponse, ZoneListResponse
-from ..dependencies import verify_token
 from api import logger
+from api.dependencies import data_role
+from api.models.info import SpotPriceQuery, SpotPriceResponse, OnDemandPriceQuery, OnDemandPriceResponse, ZoneListResponse
 
 from packages.data_storage import postgres
-
 
 router = APIRouter(
     prefix="",
     tags=["prices"],
-    dependencies=[Depends(verify_token)],
+    dependencies=[Depends(data_role)],
     responses={404: {"description": "Not found"}},
 )
 
-
 @router.get("/prices/spot", response_model=List[SpotPriceResponse])
-async def get_spot_prices(query: SpotPriceQuery) -> List[SpotPriceResponse]:
+async def get_spot_prices(
+    query: SpotPriceQuery,
+    
+    limit: Optional[int] = Query(100, description="Cantidad de resultados por página"),
+    offset: int = Query(0, description="Número de resultados a saltar"),
+) -> List[SpotPriceResponse]:
     try:
         storage = postgres.PostgresClient(logger)
-        prices = storage.get_spot_prices(**query.model_dump())
+        prices = storage.get_spot_prices(limit=limit, offset=offset, **query.model_dump())
         if not prices:
             raise HTTPException(status_code=400, detail='No prices found')
 
@@ -43,10 +45,15 @@ async def get_spot_prices(query: SpotPriceQuery) -> List[SpotPriceResponse]:
 
 
 @router.get("/prices/ondemand", response_model=List[OnDemandPriceResponse])
-async def get_on_demand_prices(query: OnDemandPriceQuery) -> List[OnDemandPriceResponse]:
+async def get_on_demand_prices(
+    query: OnDemandPriceQuery,
+
+    limit: Optional[int] = Query(100, description="Cantidad de resultados por página"),
+    offset: int = Query(0, description="Número de resultados a saltar"),
+    ) -> List[OnDemandPriceResponse]:
     try:
         storage = postgres.PostgresClient(logger)
-        prices = storage.get_on_demand_prices(**query.model_dump())
+        prices = storage.get_on_demand_prices(limit=limit, offset=offset, **query.model_dump())
         if not prices:
             raise HTTPException(status_code=400, detail='No prices found')
 

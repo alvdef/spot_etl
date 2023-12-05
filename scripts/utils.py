@@ -6,7 +6,7 @@ from packages.data_storage import storage
 from packages.empty_logger import empty_logger
 
 
-def get_logger(process_id: str) -> logging.Logger:
+def get_logger(process_id: str = "") -> logging.Logger:
     # congigure logging
     logging.basicConfig(
             level=logging.INFO,

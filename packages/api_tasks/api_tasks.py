@@ -73,7 +73,7 @@ class TaskManager:
         return status_counts
     
     
-    def submit_task(self, task_id, user_id, task, *args):
+    def submit_task(self, task_id, task, *args):
         """
         Submits a task to the executor.
 
@@ -85,11 +85,7 @@ class TaskManager:
         Raises:
         - RuntimeError: If the task is already running or finished.
         """
-        # if self.__get_task(user_id) is not None:
-        #     raise RuntimeError("Task already running or finished")
-        # max tasks per user? 
-        
-        self.__tasks.update({(task_id, user_id): self.__process_executor.submit(task, *args)})
+        self.__tasks.update({task_id: self.__process_executor.submit(task, *args)})
     
     
     def cancel_task(self, user_id) -> bool:

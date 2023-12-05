@@ -88,11 +88,11 @@ def region_retrieval_missing_spot(region: str, timestamp: datetime, logger=empty
         return region, [], [], {'region': region, 'num_combinations':0, 'num_missing':0, 'num_prices': 0, 'num_non_existent': 0}
 
   
-def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
+def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
     """
     """
-    logger = get_logger()
-    logger.info(f"Starting execution at {datetime.now()}")
+    logger = get_logger(task_id)
+    logger.info(f"Starting execution at {datetime.now()} for {task_id}")
     
     if not start_time and not end_time:
         start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
@@ -131,7 +131,7 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
                 logger.info(f"Got spot and missing prices from {region}")
                 new_prices += storage.insert_spot_prices(region, spot_prices)
                 non_existent_prices += storage.insert_non_existent_prices(region, non_existent, True)
-                # storage.insert_control_log(region, stats, start_time)
+                storage.insert_control_log(task_id, region, stats, start_time)  # TODO
             
             logger.info(f"Retrieved {new_prices} missing prices ({start_time})")
             total_prices = 0
@@ -159,7 +159,7 @@ def main(start_time: datetime or bool, end_time: datetime or bool, on_demand: bo
 
 
 if __name__ == "__main__":
-    print()
+    logger = get_logger()
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()

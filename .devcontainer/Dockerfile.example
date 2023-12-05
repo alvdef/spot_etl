@@ -33,3 +33,4 @@ RUN echo "[default]" > ~/.aws/credentials && \
 RUN echo "[default]" > ~/.aws/config && \
     echo "region = $AWS_DEFAULT_REGION" >> ~/.aws/config && \
     echo "output = $AWS_DEFAULT_OUTPUT" >> ~/.aws/config
+
