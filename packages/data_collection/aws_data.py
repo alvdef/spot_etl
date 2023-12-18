@@ -27,6 +27,47 @@ def get_regions() -> list:
     return [region['RegionName'] for region in boto3.client('ec2').describe_regions()['Regions']]
 
 
+def infer_instance_types(vcpu: int, total_mem: int, mem_per_cpu: int) -> list:
+    """
+    Infers AWS EC2 instance types based on the specified CPU and memory requirements.
+    Will take the maximum of total_mem and vcpu*mem_per_cpu to determine the memory requirement.
+
+    Args:
+    - vcpu (int): The number of virtual CPUs required.
+    - total_mem (int): The total memory required in MiB.
+    - mem_per_cpu (int): The memory required per CPU in MiB.
+
+    Returns:
+    - list: A list of AWS EC2 instance types that meet the specified requirements.
+    """
+    try:
+        mem = max(total_mem, vcpu*mem_per_cpu)
+        next_token = None
+
+        instance_types = []
+        ec2_client = boto3.client('ec2')
+        while True:
+            response = ec2_client.get_instance_types_from_instance_requirements(
+                InstanceRequirements={
+                    'VCpus': vcpu,
+                    'MemoryMiB': {
+                        'Min': mem,
+                    },
+                    'NextToken': next_token
+                })
+            instance_types.extend(response['InstanceTypes'])
+
+            if 'NextToken' not in response:
+                break
+            next_token = response['NextToken']
+
+        return instance_types
+
+    except Exception as e:
+        print(f"An error occurred while inferring instance types: {e}")
+        return []
+
+
 def format_tuple(price: dict) -> tuple:
     """
     Formats the response from describe_spot_price_history into a tuple.
@@ -318,18 +359,16 @@ def __get_on_demand_files(regions, logger):
                 
             price_lists_data.append(price_list)
 
-    # missing_regions = [region for region in regions if region not in regions_that_appear]
-    # logger.info(f"Missing regions: {missing_regions}")
     urls = []
     for price_list in price_lists_data:
         response = client.get_price_list_file_url(
             PriceListArn=price_list['PriceListArn'],
             FileFormat='CSV'
         )
-        # url = response['Url']
-        # eregion = url.split('/')[-2]
-        # if region in regions:
-        urls.append(response['Url'])
+        url = response['Url']
+        region = url.split('/')[-2]
+        if region in regions:
+            urls.append(response['Url'])
     
     logger.info(urls)
     

@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends
+from fastapi.middleware.cors import CORSMiddleware
 
 from .routers import get_data, task
 from .dependencies import data_role
@@ -6,6 +7,14 @@ from api import service_start, task_manager
 from .auth.endpoints import auth_app
 
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allows all origins
+    allow_credentials=True,
+    allow_methods=["*"],  # Allows all methods
+    allow_headers=["*"],
+)
+
 app.mount('/auth', auth_app)
 
 
