@@ -61,7 +61,7 @@ async def validate(request: Request, state: str):
     return create_token_response(user)
 
 
-@auth_app.post('/refresh', response_model=UserToken)
+@auth_app.get('/refresh', response_model=UserToken)
 async def refresh(refresh: str):
     try:
         payload = decode_token(refresh)

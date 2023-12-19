@@ -2,22 +2,23 @@ import axios from 'axios';
 import useTokens from './useTokens';
 
 const useRefreshToken = () => {
-    const { setTokens, refreshToken } = useTokens();
+    const { setTokens, getRefreshToken } = useTokens();
 
     
     const refresh = async () => {
+        const refreshToken = getRefreshToken();
         if (!refreshToken) {
             console.error('No refresh token found');
             throw new Error('No refresh token found');
         }
         // @ts-ignore
-        const response = await axios.post(`${import.meta.env.VITE_API_URL}/auth/refresh`, {
+        const response = await axios.get(`${import.meta.env.VITE_API_URL}/auth/refresh`, {
             params: {
-                refreshToken,
+                refresh: refreshToken
             }
         });
-        setTokens(response.data.accessToken, response.data.refreshToken);
-        return response.data.accessToken;
+        setTokens(response.data.access_token, response.data.refresh_token);
+        return response.data.access_token;
     }
     return refresh;
 };

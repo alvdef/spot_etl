@@ -21,7 +21,6 @@ function Login() {
             state: googleUser.state,
           }
         });
-        console.log('tokens', response.data)
         setTokens(response.data.access_token, response.data.refresh_token);
         navigate('/')
         
