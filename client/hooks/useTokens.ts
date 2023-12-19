@@ -1,31 +1,47 @@
-import { useEffect, useState } from "react";
+type UseTokens = () => {
+    setTokens: (accessToken: string | null, refreshToken: string | null) => void;
+    removeTokens: () => void;
+    getAccessToken: () => string | null;
+    getRefreshToken: () => string | null;
+};
 
-export const useTokens: UseTokens = () => {
-    const [accessToken, setAccessToken] = useState<string | null>(null);
-    const [refreshToken, setRefreshToken] = useState<string | null>(null);
+const useTokens: UseTokens = () => {
+    const setTokens = (acc: string | null = null, rfrs: string | null = null) => {
+        try {
+            if (acc) {
+                localStorage.setItem("spot_accessToken", acc);
+            }
+            if (rfrs) {
+                localStorage.setItem("spot_refreshToken", rfrs);
+            }
+        } catch (error) {
+            console.error("Failed to set tokens in localStorage:", error);
+        }
+    };
 
-    useEffect(() => {
-        const accessToken = localStorage.getItem("access_token");
-        const refreshToken = localStorage.getItem("refresh_token");
-        setAccessToken(accessToken);
-        setRefreshToken(refreshToken);
-    }, []);
+    const removeTokens = () => {
+        try {
+            localStorage.removeItem("spot_accessToken");
+            localStorage.removeItem("spot_refreshToken");
+        } catch (error) {
+            console.error("Failed to remove tokens from localStorage:", error);
+        }
+    };
 
-    const saveTokens = (accessToken: string, refreshToken: string) => {
-        localStorage.setItem("access_token", accessToken);
-        localStorage.setItem("refresh_token", refreshToken);
-        setAccessToken(accessToken);
-        setRefreshToken(refreshToken);
+    const getAccessToken = () => {
+        return localStorage.getItem("spot_accessToken") || null;
+    };
+
+    const getRefreshToken = () => {
+        return localStorage.getItem("spot_refreshToken") || null;
     };
 
     return {
-        setTokens: saveTokens,
-        accessToken,
-        refreshToken,
+        setTokens,
+        removeTokens,
+        getAccessToken,
+        getRefreshToken,
     };
-}
-type UseTokens = () => {
-    setTokens: (accessToken: string, refreshToken: string) => void;
-    accessToken: string | null;
-    refreshToken: string | null;
 };
+
+export default useTokens;

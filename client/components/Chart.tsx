@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 
+import useAxiosPrivate from '../hooks/useAuthAxios';
+
 const Chart = () => {
+    const axiosPrivate = useAxiosPrivate();
+    
     const [chartData, setChartData] = useState();
 
     useEffect(() => {
@@ -9,14 +13,22 @@ const Chart = () => {
 
         const fetchData = async () => {
             try {
-                const res = await fetch('http://localhost:5000/api/chart', {
+                // @ts-ignore
+                const res = await axiosPrivate.get(`${import.meta.env.VITE_API_URL}/prices/spot`, {
+                    params: {
+                        region: 'us-east-1',
+                    },
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
                     signal: controller.signal
                 });
-                const data = await res.json();
+                const data = res.data;
+                console.log(data);
                 isMounted && setChartData(data);
 
             } catch (err) {
-                console.log(err);
+                console.error(err);
             }
         }
         fetchData();
