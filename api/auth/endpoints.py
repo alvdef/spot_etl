@@ -8,7 +8,7 @@ from authlib.integrations.starlette_client import OAuthError
 from packages.data_storage import postgres
 
 from api import logger
-from api.exceptions import DATABASE_EXCEPTION, NON_VALID_USER_EXCEPTION, CREDENTIALS_EXCEPTION
+from api.exceptions import DATABASE_EXCEPTION, EXPIRED_TOKEN_EXCEPTION, NON_VALID_USER_EXCEPTION, CREDENTIALS_EXCEPTION
 from api.models.auth import UserToken
 from api.auth.jwt import create_token_response, decode_token, read_payload
 from api.auth.config import oauth
@@ -30,12 +30,11 @@ async def login(request: Request):
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
-@auth_app.get('/validate')
+@auth_app.get('/validate', response_model=UserToken)
 async def validate(request: Request, state: str):
     if not request.session.get('_state_google_' + state):
         request.session['_state_google_' + state] = {
             'data': {'redirect_uri': 'postmessage'}}
-        
     try:
         token = await oauth.google.authorize_access_token(request)
     
@@ -61,19 +60,18 @@ async def validate(request: Request, state: str):
 
     return create_token_response(user)
 
+
 @auth_app.post('/refresh', response_model=UserToken)
-async def refresh(request: Request):
-    token = request.session.get('refresh_token')
-    if token is None:
-        raise CREDENTIALS_EXCEPTION
-    
+async def refresh(refresh: str):
     try:
-        payload = decode_token(token)
+        payload = decode_token(refresh)
         
     except ExpiredSignatureError:
-        # redirect /auth/login
+        raise EXPIRED_TOKEN_EXCEPTION
+    
+    except Exception:
         raise CREDENTIALS_EXCEPTION
-        
+    
     user_id = payload.get('sub')
     if user_id is None:
         raise CREDENTIALS_EXCEPTION

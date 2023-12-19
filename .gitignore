@@ -4,7 +4,7 @@ logs
 test_scripts
 tests
 __pycache__
-myenv
+env
 
 
 # FILES

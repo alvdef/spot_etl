@@ -16,7 +16,7 @@ router = APIRouter(
 
 @router.get("/prices/spot", response_model=List[SpotPriceResponse])
 async def get_spot_prices(
-    query: SpotPriceQuery,
+    query: SpotPriceQuery = Depends(SpotPriceQuery),
     
     limit: Optional[int] = Query(100, description="Cantidad de resultados por página"),
     offset: int = Query(0, description="Número de resultados a saltar"),

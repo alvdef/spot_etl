@@ -1,7 +1,12 @@
 from fastapi import HTTPException, status
 
 
-# Exceptions
+BAD_REQUEST_EXCEPTION = HTTPException(
+    status_code=status.HTTP_400_BAD_REQUEST,
+    detail='Bad request',
+    headers={'WWW-Authenticate': 'Bearer'},
+)
+
 CREDENTIALS_EXCEPTION = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
     detail='Could not validate credentials',
@@ -14,14 +19,20 @@ NON_VALID_USER_EXCEPTION = HTTPException(
     headers={'WWW-Authenticate': 'Bearer'},
 )
 
-DATABASE_EXCEPTION = HTTPException(
-    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-    detail='Database error',
+ROLE_EXCEPTION = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail='User does not have the required role',
     headers={'WWW-Authenticate': 'Bearer'},
 )
 
 EXPIRED_TOKEN_EXCEPTION = HTTPException(
     status_code=status.HTTP_403_FORBIDDEN,
-    detail='Token has expired',
+    detail='Token expired',
+    headers={'WWW-Authenticate': 'Bearer'},
+)
+
+DATABASE_EXCEPTION = HTTPException(
+    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    detail='Database error',
     headers={'WWW-Authenticate': 'Bearer'},
 )

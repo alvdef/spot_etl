@@ -1,10 +1,10 @@
 from typing import Annotated, List
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from fastapi.security import OAuth2AuthorizationCodeBearer
-from jwt import ExpiredSignatureError
+from jwt import ExpiredSignatureError, InvalidTokenError
 
 from api import logger
-from api.exceptions import CREDENTIALS_EXCEPTION, EXPIRED_TOKEN_EXCEPTION
+from api.exceptions import BAD_REQUEST_EXCEPTION, EXPIRED_TOKEN_EXCEPTION, ROLE_EXCEPTION
 from api.auth.jwt import decode_token
 
 oauth2_scheme = OAuth2AuthorizationCodeBearer(
@@ -16,7 +16,8 @@ oauth2_scheme = OAuth2AuthorizationCodeBearer(
 
 def verify_token(user_token: Annotated[str, Depends(oauth2_scheme)]) -> str:
     if user_token is None:
-        raise CREDENTIALS_EXCEPTION
+        logger.error('No token')
+        raise BAD_REQUEST_EXCEPTION
     
     try:
         token = decode_token(user_token)
@@ -24,12 +25,11 @@ def verify_token(user_token: Annotated[str, Depends(oauth2_scheme)]) -> str:
     
     except ExpiredSignatureError:
         logger.warning('Expired token')
-        # redirect /auth/refresh
         raise EXPIRED_TOKEN_EXCEPTION
     
-    except Exception as e:
+    except InvalidTokenError as e:
         logger.error(e)
-        raise CREDENTIALS_EXCEPTION
+        raise BAD_REQUEST_EXCEPTION
 
 
 def get_user_id(user_token: str = Depends(verify_token)) -> str:
@@ -41,13 +41,13 @@ def get_roles(user_token: str = Depends(verify_token)) -> List[str]:
 
 def data_role(user_token: str = Depends(get_roles)) -> bool:
     if 'data' not in user_token:
-        raise HTTPException(status_code=403, detail="Not authorized. Missing 'data' role.")
+        raise ROLE_EXCEPTION
     
     return 'data' in user_token
 
 
 def task_role(user_token: str = Depends(get_roles)) -> bool:
     if 'task' not in user_token:
-        raise HTTPException(status_code=403, detail="Not authorized. Missing 'task' role.")
+        raise ROLE_EXCEPTION
     
     return 'task' in user_token

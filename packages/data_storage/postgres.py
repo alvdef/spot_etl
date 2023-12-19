@@ -579,6 +579,35 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_user: {e}")
             raise e
+        
+    
+    def get_user_by_id(self, id: str):
+        try:
+            cursor = self.conn.cursor()
+            query = f"SELECT * FROM users WHERE id='{id}'"
+        
+            cursor.execute(query)
+            user = cursor.fetchone()
+            cursor.close()
+            
+            if user is None: 
+                return None
+            
+            user = {
+                'id': user[0],
+                'email': user[1],
+                'roles': parse_pg_array(user[2]),
+                'active': user[3],
+            }
+            self.log.info(user)
+            if not user['active']:
+                return False
+            else:
+                return user
+            
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_user: {e}")
+            raise e
     
     
     def get_role(self, email: str):
