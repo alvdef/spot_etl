@@ -1,3 +1,5 @@
+import json
+import base64
 import os
 import jwt
 from datetime import datetime, timedelta
@@ -36,6 +38,17 @@ def create_access_token(id: str, roles: 'list[str]') -> str:
 def decode_token(token: str) -> dict:
     return jwt.decode(token, API_SECRET_KEY, algorithms=[API_ALGORITHM])
 
+
+def read_payload(token: str) -> dict:
+    parts = token.split('.')
+    if len(parts) != 3:
+        raise ValueError('Invalid token format')
+
+    payload = parts[1]
+    padding_needed = 4 - len(payload) % 4
+    payload += "="*padding_needed
+    decoded_payload = base64.urlsafe_b64decode(payload).decode('utf-8')
+    return json.loads(decoded_payload)
 
 # encodes the token with the data and an expiracy date
 def __create_jwt_token(*, data: dict, expires_delta: timedelta = None) -> str:

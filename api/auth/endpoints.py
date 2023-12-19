@@ -10,7 +10,7 @@ from packages.data_storage import postgres
 from api import logger
 from api.exceptions import DATABASE_EXCEPTION, NON_VALID_USER_EXCEPTION, CREDENTIALS_EXCEPTION
 from api.models.auth import UserToken
-from api.auth.jwt import create_token_response, decode_token
+from api.auth.jwt import create_token_response, decode_token, read_payload
 from api.auth.config import oauth
 
 auth_app = FastAPI()
@@ -30,18 +30,27 @@ async def login(request: Request):
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
-@auth_app.get('/validate', response_model=UserToken)
-async def validate(request: Request):
+@auth_app.get('/validate')
+async def validate(request: Request, state: str):
+    if not request.session.get('_state_google_' + state):
+        request.session['_state_google_' + state] = {
+            'data': {'redirect_uri': 'postmessage'}}
+        
     try:
         token = await oauth.google.authorize_access_token(request)
     
-    except OAuthError:
-        return CREDENTIALS_EXCEPTION
+    except OAuthError as e:
+        print(e)
+        raise CREDENTIALS_EXCEPTION
     
-    user_email = token['userinfo']['email']
+    if 'userinfo' not in token:
+        payload = read_payload(token['id_token'])
+        user_email = payload['email']
+    else:
+        user_email = token['userinfo']['email']
+        
     try:
         storage = postgres.PostgresClient(logger=logger)
-        print('here')
         user = storage.get_user(user_email)
         if user is None or user is False:
             raise NON_VALID_USER_EXCEPTION
