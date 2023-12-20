@@ -1,5 +1,47 @@
 from datetime import datetime
 from fastapi import HTTPException
+from collections import defaultdict
+from typing import Dict, List
+
+
+def format_data_for_graphing(prices: List[List]) -> Dict[str, List]:
+    # Initialize the data structure
+    data = {
+        'datasets': []
+    }
+
+    # Group prices by label and timestamp
+    price_groups = defaultdict(lambda: defaultdict(list))
+    all_timestamps = []
+    for price in prices:
+        # rgion-instance_type-product_description
+        label = f"{price[1]}-{price[3]}-{price[4]}"
+        timestamp = price[7]
+        price_value = price[5]
+        price_groups[label][timestamp].append(price_value)
+        all_timestamps.append(timestamp)
+
+    # Create the datasets
+    for label, timestamp_group in price_groups.items():
+        dataset = {'label': label, 'data': []}
+        for ts in sorted(set(all_timestamps)):
+            if ts in timestamp_group:
+                # Calculate the average price and count distinct prices
+                prices = timestamp_group[ts]
+                num_prices = len(prices)
+                avg_price = sum(prices) / num_prices
+                dataset['data'].append(avg_price)
+                # dataset['data'].append([avg_price, num_prices])
+            else:
+                dataset['data'].append(None)
+                # dataset['data'].append([None, 0])
+
+        data['datasets'].append(dataset)
+
+    # Create the labels (sorted unique timestamps)
+    data['labels'] = sorted(set(ts.strftime('%d %b %Y %H:%M')
+                            for ts in all_timestamps))
+    return data
 
 
 def handle_dates(start: str or None, end: str or None) -> 'tuple[datetime, datetime]':

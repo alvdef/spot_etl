@@ -1,5 +1,4 @@
 import os
-
 from fastapi import FastAPI, Request
 from jwt import ExpiredSignatureError
 from starlette.middleware.sessions import SessionMiddleware
@@ -39,7 +38,7 @@ async def validate(request: Request, state: str):
         token = await oauth.google.authorize_access_token(request)
     
     except OAuthError as e:
-        print(e)
+        logger.error(e)
         raise CREDENTIALS_EXCEPTION
     
     if 'userinfo' not in token:
@@ -52,24 +51,33 @@ async def validate(request: Request, state: str):
         storage = postgres.PostgresClient(logger=logger)
         user = storage.get_user(user_email)
         if user is None or user is False:
+            print('User not found')
             raise NON_VALID_USER_EXCEPTION
         
     except Exception as e:
-        print(e)
+        logger.error(e)
         raise DATABASE_EXCEPTION
 
     return create_token_response(user)
 
 
-@auth_app.get('/refresh', response_model=UserToken)
-async def refresh(refresh: str):
+@auth_app.post('/refresh', response_model=UserToken)
+async def refresh(request: Request):
     try:
+        form = await request.json()
+        if form.get('grant_type') != 'refresh_token':
+            logger.error('Wrong grant type')
+            raise CREDENTIALS_EXCEPTION
+        
+        refresh = form.get('refresh_token')
         payload = decode_token(refresh)
         
-    except ExpiredSignatureError:
+    except ExpiredSignatureError as e:
+        logger.error(e)
         raise EXPIRED_TOKEN_EXCEPTION
     
-    except Exception:
+    except Exception as e:
+        logger.error(e)
         raise CREDENTIALS_EXCEPTION
     
     user_id = payload.get('sub')
@@ -82,7 +90,8 @@ async def refresh(refresh: str):
         if user is None or user is False:
             raise NON_VALID_USER_EXCEPTION
         
-    except Exception:
+    except Exception as e:
+        logger.error(e)
         raise DATABASE_EXCEPTION
 
     return create_token_response(user)

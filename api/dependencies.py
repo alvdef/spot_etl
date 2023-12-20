@@ -1,15 +1,16 @@
-from typing import Annotated, List
-from fastapi import Depends
+from typing import Annotated, List, Optional
+from fastapi import Depends, Query
 from fastapi.security import OAuth2AuthorizationCodeBearer
 from jwt import ExpiredSignatureError, InvalidTokenError
 
 from api import logger
 from api.exceptions import BAD_REQUEST_EXCEPTION, EXPIRED_TOKEN_EXCEPTION, ROLE_EXCEPTION
 from api.auth.jwt import decode_token
+from api.models.info import SpotPriceQuery
 
 oauth2_scheme = OAuth2AuthorizationCodeBearer(
     authorizationUrl='https://accounts.google.com/o/oauth2/v2/auth',
-    tokenUrl='/auth/login',
+    tokenUrl='/auth/validate',
     refreshUrl='/auth/refresh',
     description='OAuth2 authorization code bearer. Uses Google OpenID Connect.'
 )
