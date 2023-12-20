@@ -66,7 +66,7 @@ def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool,
     Returns:
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
-    logger = get_logger(task_id)
+    logger = get_logger(__name__, task_id)
     logger.info(f"Starting execution at {datetime.now()} for {task_id}")
    
     if not start_time and not end_time:
@@ -123,7 +123,7 @@ def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool,
 
 
 if __name__ == "__main__":
-    logger = get_logger()
+    logger = get_logger(__name__)
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()

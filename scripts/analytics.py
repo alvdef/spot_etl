@@ -130,7 +130,7 @@ def get_function(task: str, storage: storage.Storage()) -> 'tuple[function, func
 
 def get_data(task_name: str, region: str, retrieval_timestamp: 'tuple[datetime, datetime]') -> 'tuple[list, list, str]':
     storage = postgres.PostgresClient(get_logger())
-    spot_prices = storage.get_spot_prices(region=region, retrieval_timestamp=retrieval_timestamp)
+    spot_prices = storage.get_spot_prices(regions=[region], retrieval_timestamp=retrieval_timestamp)
     if task_name == "stats":
         on_demand_prices = storage.get_on_demand_prices(region=region)
     else:

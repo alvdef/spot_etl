@@ -52,7 +52,7 @@ def region_retrieval_missing_spot(region: str, timestamp: datetime, logger=empty
         storage = postgres.PostgresClient(logger)
         ec2_reg = aws_data.AWSRegionClient(region, logger)
         
-        records = storage.get_spot_prices(region=region, retrieval_timestamp=(timestamp, timestamp+timedelta(hours=1)))
+        records = storage.get_spot_prices(regions=[region], retrieval_timestamp=(timestamp, timestamp+timedelta(hours=1)))
         logger.info(f"Got {len(records)} spot prices from the database.")
         previous_non_existent = storage.get_non_existent_prices(True, region)
 
@@ -91,7 +91,7 @@ def region_retrieval_missing_spot(region: str, timestamp: datetime, logger=empty
 def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
     """
     """
-    logger = get_logger(task_id)
+    logger = get_logger(__name__, task_id)
     logger.info(f"Starting execution at {datetime.now()} for {task_id}")
     
     if not start_time and not end_time:
@@ -159,7 +159,7 @@ def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool,
 
 
 if __name__ == "__main__":
-    logger = get_logger()
+    logger = get_logger(__name__)
     logger.info(f"Starting execution at {datetime.now()}")
     
     parser = argparse.ArgumentParser()

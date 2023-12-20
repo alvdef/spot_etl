@@ -51,27 +51,31 @@ class PostgresClient(Storage):
             self.log.error(f"Error in get_last_price: {e}")
             return None
 
-
-    def get_spot_prices(self, id: int = None, region: str = None, av_zone: str = None, instance_type: str = None, product_description: str = None, 
-                        spot_price: float = None, price_timestamp: 'tuple[datetime, datetime]' = None, 
+    def get_spot_prices(self, ids: 'list[int]' = None, regions: 'list[str]' = None, av_zones: 'list[str]' = None, instance_types: 'list[str]' = None, product_descriptions: 'list[str]' = None,
+                        spot_prices: 'list[float]' = None, price_timestamp: 'tuple[datetime, datetime]' = None,
                         retrieval_timestamp: 'tuple[datetime, datetime]' = None, limit: int = None, offset: int = None) -> 'list[tuple]':
         try:
             cursor = self.conn.cursor()
             
             query = "SELECT id, region, av_zone, instance_type, product_description, spot_price, price_timestamp AT TIME ZONE 'UTC' AS utc_price_timestamp, retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM spot_prices WHERE 1=1"  # Start with a valid SQL query.
             # Check each parameter and add corresponding conditions to the query.
-            if id:
-                query += f" AND id = '{id}'"
-            if region:
-                query += f" AND region = '{region}'"
-            if av_zone:
-                query += f" AND av_zone = '{av_zone}'"
-            if instance_type:
-                query += f" AND instance_type = '{instance_type}'"
-            if product_description:
-                query += f" AND product_description = '{product_description}'"
-            if spot_price is not None:
-                query += f" AND spot_price = {spot_price}"
+            if ids:
+                query += f" AND id IN ({','.join([str(id) for id in ids])})"                
+            if regions:
+                # regions_str = ','.join([f"'{region}'" for region in regions])
+                # query += f" AND region IN ({regions_str})"
+                query += f" AND region = '{regions[0]}'"
+            if av_zones:
+                av_zones_str = ','.join([f"'{av_zone}'" for av_zone in av_zones])
+                query += f" AND av_zone IN ({av_zones_str})"
+            if instance_types:
+                instance_types_str = ','.join([f"'{instance_type}'" for instance_type in instance_types])
+                query += f" AND instance_type IN ({instance_types_str})"
+            if product_descriptions:
+                product_descriptions_str = ','.join([f"'{product_description}'" for product_description in product_descriptions])
+                query += f" AND product_description IN ({product_descriptions_str})"
+            if spot_prices is not None:
+                query += f" AND spot_price IN ({','.join([str(spot_price) for spot_price in spot_prices])})"
             if price_timestamp:
                 start_time, end_time = price_timestamp
                 if start_time:
@@ -88,7 +92,8 @@ class PostgresClient(Storage):
                     query += f" AND retrieval_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
                 if not start_time and end_time:
                     raise Exception("retrieval_timestamp end provided without start")
-
+            self.log.info(query)
+            
             if limit:
                 query += f" LIMIT {limit}"
             if offset:
