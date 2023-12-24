@@ -36,3 +36,15 @@ DATABASE_EXCEPTION = HTTPException(
     detail='Database error',
     headers={'WWW-Authenticate': 'Bearer'},
 )
+
+INTERNAL_SERVER_EXCEPTION = HTTPException(
+    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    detail='Internal server error',
+    headers={'WWW-Authenticate': 'Bearer'},
+)
+
+NOT_FOUND_DB_EXCEPTION = HTTPException(
+    status_code=status.HTTP_404_NOT_FOUND,
+    detail='Resources not found',
+    headers={'WWW-Authenticate': 'Bearer'},
+)

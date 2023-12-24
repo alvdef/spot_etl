@@ -118,6 +118,7 @@ def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool,
             load_dotenv()
             tz = pytz.timezone(str(os.getenv('TIMEZONE')))
             start_time = tz.localize(start_time)
+            # TODO: Error on main: 'bool' object has no attribute 'tzinfo'
             end_time = tz.localize(end_time)
             logger.info(f"Completing spot prices from {start_time} to {end_time}")
             

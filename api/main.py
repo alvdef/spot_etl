@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import get_data, task
+from .routers import get_spot, get_ondemand, task
 from .dependencies import data_role
 from api import service_start, task_manager
 from .auth.endpoints import auth_app
@@ -19,7 +19,8 @@ app.mount('/auth', auth_app)
 
 
 app.include_router(task.router)
-app.include_router(get_data.router)
+app.include_router(get_spot.router)
+app.include_router(get_ondemand.router)
 
 
 @app.get("/")

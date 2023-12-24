@@ -1,3 +1,4 @@
+import concurrent.futures
 from collections import defaultdict
 from datetime import datetime, timedelta
 import psycopg2.pool
@@ -45,7 +46,7 @@ class PostgresClient(Storage):
             result = cursor.fetchall()
             
             cursor.close()
-            return None if not result else self.get_spot_prices(id=result[0][0])[0]
+            return None if not result else self.get_spot_prices(ids=[result[0][0]])[0]
             
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_last_price: {e}")
@@ -62,9 +63,8 @@ class PostgresClient(Storage):
             if ids:
                 query += f" AND id IN ({','.join([str(id) for id in ids])})"                
             if regions:
-                # regions_str = ','.join([f"'{region}'" for region in regions])
-                # query += f" AND region IN ({regions_str})"
-                query += f" AND region = '{regions[0]}'"
+                regions_str = ','.join([f"'{region}'" for region in regions])
+                query += f" AND region IN ({regions_str})"
             if av_zones:
                 av_zones_str = ','.join([f"'{av_zone}'" for av_zone in av_zones])
                 query += f" AND av_zone IN ({av_zones_str})"
@@ -92,7 +92,6 @@ class PostgresClient(Storage):
                     query += f" AND retrieval_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
                 if not start_time and end_time:
                     raise Exception("retrieval_timestamp end provided without start")
-            self.log.info(query)
             
             if limit:
                 query += f" LIMIT {limit}"
@@ -186,36 +185,7 @@ class PostgresClient(Storage):
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_non_existent_prices: {e}")
             return []
-
-    
-    def get_av_zones(self, region: str = None) -> 'tuple[list, list]':
-        try:
-            cursor = self.conn.cursor()
-
-            spot_query = "SELECT DISTINCT region, av_zone FROM spot_prices"
-            on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
-            if region:
-                spot_query += f" WHERE region='{region}'"    
-                on_demand_query += f" WHERE region='{region}'"    
-
-            cursor.execute(spot_query)
-            spot_results = cursor.fetchall()
-            cursor.close()
-           
-            if region:
-                spot_az = [tuple[1] for tuple in spot_results]
-            else:
-                spot_az = defaultdict(list)
-                for region, av_zone in spot_results:
-                    spot_az[region].append(av_zone)
-                spot_az = dict(spot_az)
-                    
-            return spot_az
-        
-        except:
-            self.log.error(f"Error retrieving regions and availability zones")
-            return []
-    
+ 
 
     def get_regions(self, spot: bool = None):
         try:
@@ -239,7 +209,7 @@ class PostgresClient(Storage):
             cursor.close()
             
             if spot is None:
-                return [spot_regions, demand_regions]
+                return (spot_regions, demand_regions)
             elif spot is True:
                 return spot_regions
             elif spot is False:
@@ -250,23 +220,33 @@ class PostgresClient(Storage):
             return []
 
     
-    def get_num_prices(self, spot: bool, region: str = None):
+    def get_av_zones(self, region: str = None) -> 'tuple[list, list]':
         try:
             cursor = self.conn.cursor()
-            
-            table = "raw_spot_prices" if spot else "on_demand_prices"
-            query = f"SELECT COUNT(*) FROM {table}"
-            if region:
-                query += f" WHERE region='{region}'"
-            
-            cursor.execute(query)
-            result = cursor.fetchone()
 
+            spot_query = "SELECT DISTINCT region, av_zone FROM spot_prices"
+            on_demand_query = "SELECT DISTINCT region FROM on_demand_prices"
+            if region:
+                spot_query += f" WHERE region='{region}'"
+                on_demand_query += f" WHERE region='{region}'"
+
+            cursor.execute(spot_query)
+            spot_results = cursor.fetchall()
             cursor.close()
-            return result[0]
-        
-        except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_num_prices: {e}")
+
+            if region:
+                spot_az = [tuple[1] for tuple in spot_results]
+            else:
+                spot_az = defaultdict(list)
+                for region, av_zone in spot_results:
+                    spot_az[region].append(av_zone)
+                spot_az = dict(spot_az)
+
+            return spot_az
+
+        except:
+            self.log.error(f"Error retrieving regions and availability zones")
+            return []
 
 
     def get_instance_types(self, spot: bool, region: str = None):
@@ -287,6 +267,7 @@ class PostgresClient(Storage):
         
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_instance_types: {e}")
+            return []
 
 
     def get_product_descriptions(self, spot: bool, region: str = None):
@@ -307,7 +288,28 @@ class PostgresClient(Storage):
         
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_product_descriptions: {e}")
+            return []
    
+    
+    def get_num_prices(self, spot: bool, region: str = None):
+        try:
+            cursor = self.conn.cursor()
+
+            table = "raw_spot_prices" if spot else "on_demand_prices"
+            query = f"SELECT COUNT(*) FROM {table}"
+            if region:
+                query += f" WHERE region='{region}'"
+
+            cursor.execute(query)
+            result = cursor.fetchone()
+
+            cursor.close()
+            return result[0]
+
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_num_prices: {e}")
+            return 0
+
     
     def insert_non_existent_prices(self, region: str, prices: 'list[tuple]', spot: bool):
         try:
@@ -498,47 +500,65 @@ class PostgresClient(Storage):
             self.log.error(f"Error in new_task: {e}")
             self.conn.rollback()  # Rollback the current transaction
             return None
+        
+    def attributes_region(self, region: str, spot: bool):
+        overview = {
+            'num_prices': int,
+            'az': [],
+            'product_description': [],
+            'instance_type': [],
+        }
+        if spot:
+            overview['az'] += self.get_av_zones(region)
+        
+        overview['num_prices'] = self.get_num_prices(spot=spot, region=region)
+        overview['product_description'] = self.get_product_descriptions(spot=spot, region=region)  
+        overview['instance_type'] = self.get_instance_types(spot=spot, region=region)
+                        
+        return region, overview
+    
 
-    def overview(self):
+    def attributes_regions(self, spot: bool):
         try:
-            overview = {
-                'spot': {
-                    'num_regions': 0,
-                    'num_az': 0,
-                    'num_instance_type': 0,
-                    'num_product_description': 0,
-                    'prices': defaultdict(int)
-                },
-                'ondemand': {
-                    'num_regions': 0,
-                    'num_instance_type': 0,
-                    'num_product_description': 0,
-                    'prices': defaultdict(int)
-                }
-            }
-            ondemand_regions = self.get_regions(spot=False)
-            spot_regions = self.get_av_zones()
+            info = defaultdict(dict)
+            
+            regions = self.get_regions(spot=spot)
+            futures = []
+            with concurrent.futures.ThreadPoolExecutor() as exec:
+                for region in regions:
+                    pg = PostgresClient(self.log)
+                    futures.append(exec.submit(pg.attributes_region, region, spot=spot))
+                
+            for future in concurrent.futures.as_completed(futures):
+                region, result = future.result()
+                info[region] = result
+            
+            return info
+            
+        except (Exception) as e:
+            self.log.error(f"Error in overview: {e}")
+    
+    def overview(self, spot: bool):
+        try:
+            overview = defaultdict(dict)
+            regions = self.get_av_zones() if spot else self.get_regions()
 
-            # spot
-            overview['spot']['num_regions'] = len(spot_regions)
-            overview['spot']['num_instance_type'] = len(self.get_instance_types(spot=True))
-            overview['spot']['num_product_description'] = len(self.get_product_descriptions(spot=True))
-            for region, azs in spot_regions.items():
-                overview['spot']['num_az'] += len(azs)
-                overview['spot']['prices'][region] = self.get_num_prices(spot=True, region=region)
-
-            # ondemand
-            overview['ondemand']['num_regions'] = len(ondemand_regions)
-            overview['ondemand']['num_instance_type'] = len(self.get_instance_types(spot=False))
-            overview['ondemand']['num_product_description'] = len(self.get_product_descriptions(spot=False))
-            for region in ondemand_regions:
-                overview['ondemand']['prices'][region] = self.get_num_prices(spot=False, region=region)
+            overview['num_regions'] = len(regions)
+            overview['num_instance_type'] = len(self.get_instance_types(spot=spot))
+            overview['num_product_description'] = len(self.get_product_descriptions(spot=spot))
+            if spot:
+                for region, azs in regions.items():
+                    overview['num_az'] += len(azs)
+                    overview['prices'][region] = self.get_num_prices(spot=spot, region=region)
+            else:
+                for region in regions:
+                    overview['prices'][region] = self.get_num_prices(spot=spot, region=region)
 
             return overview
             
         except (Exception) as e:
             self.log.error(f"Error in overview: {e}")
-       
+    
     ########################### USER ###########################        
     def create_user(self, email: str, roles: 'list[str]' = None):
         roles = ['data'] if roles is None else roles
