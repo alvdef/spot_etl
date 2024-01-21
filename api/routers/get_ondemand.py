@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends 
-from typing import Dict, List
+from fastapi import APIRouter, Depends
+from typing import List
 from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 
-from packages.data_storage import postgres
+from packages.database.asyncr.spot_storage import AsyncSpot
 
 from api import logger
 from api.dependencies import data_role
@@ -15,25 +15,29 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
+
 @router.get("/prices", response_model=List[OnDemandPriceResponse])
 async def get_on_demand_prices(
     query: OnDemandPriceQuery,
-    ) -> List[OnDemandPriceResponse]:
+) -> List[OnDemandPriceResponse]:
     try:
-        storage = postgres.PostgresClient(logger)
-        prices = storage.get_on_demand_prices(**query.model_dump())
+        storage = AsyncSpot(logger)
+        prices = await storage.get_on_demand_prices(**query.model_dump())
         if not prices:
             raise NOT_FOUND_DB_EXCEPTION
 
-        response_data = [OnDemandPriceResponse(
-            region=price[0],
-            instance_type=price[1],
-            product_description=price[2],
-            on_demand_price=price[3],
-        ) for price in prices]
-        
+        response_data = [
+            OnDemandPriceResponse(
+                region=price[0],
+                instance_type=price[1],
+                product_description=price[2],
+                on_demand_price=price[3],
+            )
+            for price in prices
+        ]
+
         return response_data
-    
+
     except Exception as e:
         logger.error(e)
         raise INTERNAL_SERVER_EXCEPTION
@@ -42,8 +46,8 @@ async def get_on_demand_prices(
 @router.get("/regions", response_model=List[str])
 async def get_regions() -> List[str]:
     try:
-        storage = postgres.PostgresClient(logger)
-        od_regions = storage.get_regions(spot=False)
+        storage = AsyncSpot(logger)
+        od_regions = await storage.get_distinct_values(attribute="region", spot=False)
 
         return od_regions
 
@@ -55,8 +59,8 @@ async def get_regions() -> List[str]:
 @router.get("/info")
 async def get_attributes():
     try:
-        storage = postgres.PostgresClient(logger)
-        response = storage.attributes_regions(spot=False)
+        storage = AsyncSpot(logger)
+        response = await storage.attributes_all_regions(spot=False)
 
         return response
 
@@ -68,8 +72,8 @@ async def get_attributes():
 @router.get("/overview")
 async def overview():
     try:
-        storage = postgres.PostgresClient(logger)
-        res = storage.overview(spot=False)
+        storage = AsyncSpot(logger)
+        res = await storage.overview(spot=False)
         return res
 
     except Exception as e:

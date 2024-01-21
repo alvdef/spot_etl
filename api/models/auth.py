@@ -1,13 +1,16 @@
 from pydantic import BaseModel
 from datetime import datetime
 
+
 class BaseTokenInfo(BaseModel):
     sub: str
     exp: datetime
     iat: datetime
 
+
 class AccessTokenInfo(BaseTokenInfo):
     role: str
+
 
 class UserToken(BaseModel):
     token_type: str

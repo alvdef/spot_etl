@@ -1,12 +1,25 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import get_spot, get_ondemand, task
-from .dependencies import data_role
-from api import service_start, task_manager
-from .auth.endpoints import auth_app
+from packages.database.asyncr.database_manager import (
+    AsyncpgDatabaseManager as DatabaseManager,
+)
 
-app = FastAPI()
+from api.routers import get_spot, get_ondemand, task, get_aws
+from api.dependencies import data_role
+from api import service_start, task_manager
+from api.auth.endpoints import auth_app
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await DatabaseManager.initialize()
+    yield
+    await DatabaseManager.close()
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Allows all origins
@@ -15,12 +28,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount('/auth', auth_app)
+app.mount("/auth", auth_app)
 
 
 app.include_router(task.router)
 app.include_router(get_spot.router)
 app.include_router(get_ondemand.router)
+app.include_router(get_aws.router)
 
 
 @app.get("/")
@@ -29,10 +43,8 @@ async def hello_world():
 
 
 @app.get("/status")
-# @app.get("/status")
-async def status(roles: 'list[str]' = Depends(data_role)):
-    
+async def status(roles: "list[str]" = Depends(data_role)):
     return {
         "serviceRunningSince": service_start,
-        "tasksStatus": task_manager.task_status_summary()
+        "tasksStatus": task_manager.task_status_summary(),
     }

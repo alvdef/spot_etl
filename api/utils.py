@@ -2,20 +2,20 @@ from datetime import datetime
 from fastapi import HTTPException
 from collections import defaultdict
 from typing import Dict, List
+import numpy as np
 
 
 def format_data_for_graphing(prices: List[List]) -> Dict[str, List]:
     # Initialize the data structure
-    data = {
-        'datasets': []
-    }
+    data = {"datasets": []}
 
     # Group prices by label and timestamp
     price_groups = defaultdict(lambda: defaultdict(list))
     all_timestamps = []
     for price in prices:
         # rgion-instance_type-product_description
-        label = f"{price[1]}-{price[3]}-{price[4]}"
+        # label = f"{price[1]}_{price[3]}_{price[4]}"
+        label = (price[1], price[3], price[4])
         timestamp = price[7]
         price_value = price[5]
         price_groups[label][timestamp].append(price_value)
@@ -23,28 +23,42 @@ def format_data_for_graphing(prices: List[List]) -> Dict[str, List]:
 
     # Create the datasets
     for label, timestamp_group in price_groups.items():
-        dataset = {'label': label, 'data': []}
+        dataset = {"label": label, "data": [], "max": 0, "min": 0, "avg": 0, "std": 0}
         for ts in sorted(set(all_timestamps)):
             if ts in timestamp_group:
                 # Calculate the average price and count distinct prices
                 prices = timestamp_group[ts]
                 num_prices = len(prices)
                 avg_price = sum(prices) / num_prices
-                dataset['data'].append(avg_price)
-                # dataset['data'].append([avg_price, num_prices])
+                dataset["data"].append(avg_price)
             else:
-                dataset['data'].append(None)
-                # dataset['data'].append([None, 0])
+                dataset["data"].append(None)
+        data["datasets"].append(dataset)
 
-        data['datasets'].append(dataset)
+    # Calculate the min, max, avg, and std for each dataset
+    for dataset in data["datasets"]:
+        # Exclude None values from calculations
+        non_none_prices = [price for price in dataset["data"] if price is not None]
+        if non_none_prices:
+            dataset["max"] = max(non_none_prices)
+            dataset["min"] = min(non_none_prices)
+            dataset["avg"] = sum(non_none_prices) / len(non_none_prices)
+            dataset["std"] = np.std(non_none_prices)
+        else:
+            # Handle the case where all values are None
+            dataset["max"] = None
+            dataset["min"] = None
+            dataset["avg"] = None
+            dataset["std"] = None
 
     # Create the labels (sorted unique timestamps)
-    data['labels'] = sorted(set(ts.strftime('%d %b %Y %H:%M')
-                            for ts in all_timestamps))
+    data["timestamps"] = sorted(
+        set(ts.strftime("%d %b %H:%M") for ts in all_timestamps)
+    )
     return data
 
 
-def handle_dates(start: str or None, end: str or None) -> 'tuple[datetime, datetime]':
+def handle_dates(start: str or None, end: str or None) -> "tuple[datetime, datetime]":
     """
     Given a start and end, returns a tuple with the sanitized values.
     If start or end are not provided, they will default to False.
@@ -67,6 +81,8 @@ def handle_dates(start: str or None, end: str or None) -> 'tuple[datetime, datet
             raise HTTPException(status_code=400, detail="start greater than end")
         now = datetime.now()
         if start > now or end > now:
-            raise HTTPException(status_code=400, detail="start or end is greater than current datetime")
-        
+            raise HTTPException(
+                status_code=400, detail="start or end is greater than current datetime"
+            )
+
     return start, end

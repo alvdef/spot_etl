@@ -1,14 +1,14 @@
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query
-from typing import Dict, Tuple, List
+from typing import Dict, List
 
-from packages.data_storage import postgres
+from packages.database.asyncr.spot_storage import AsyncSpot
 
 from api import logger
 from api.dependencies import data_role
 from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 from api.models.info import SpotPriceResponse
-from api.utils import format_data_for_graphing
+from api.utils import format_data_for_graphing, handle_dates
 
 router = APIRouter(
     prefix="/spot",
@@ -17,31 +17,50 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
+
 @router.get("/prices", response_model=List[SpotPriceResponse] | Dict[str, List])
 async def get_spot_prices(
     ids: List[int] = Query(None, description="List of IDs"),
     regions: List[str] = Query(None, description="List of regions"),
     av_zones: List[str] = Query(None, description="List of availability zones"),
     instance_types: List[str] = Query(None, description="List of instance types"),
-    product_descriptions: List[str] = Query(None, description="List of product descriptions"),
+    product_descriptions: List[str] = Query(
+        None, description="List of product descriptions"
+    ),
     spot_prices: List[float] = Query(None, description="List of spot prices"),
-    price_timestamp: Tuple[datetime, datetime] = Query(None, description="Price timestamp range"),
-    retrieval_timestamp: Tuple[datetime, datetime] = Query(None, description="Retrieval timestamp range"),
-
-    graph: bool = Query(False, description="Return data in a format suitable for graphing"),
+    price_start: datetime = Query(None, description="Price timestamp range"),
+    price_end: datetime = Query(None, description="Price timestamp range"),
+    retrieval_start: datetime = Query(None, description="Retrieval timestamp range"),
+    retrieval_end: datetime = Query(None, description="Retrieval timestamp range"),
+    graph: bool = Query(
+        False, description="Return data in a format suitable for graphing"
+    ),
 ) -> List[SpotPriceResponse]:
-    
+    price_timestamp = handle_dates(price_start, price_end)
+    retrieval_timestamp = (retrieval_start, retrieval_end)
     try:
-        storage = postgres.PostgresClient(logger)
-        prices = storage.get_spot_prices(ids=ids, regions=regions, av_zones=av_zones, 
-                                         instance_types=instance_types, product_descriptions=product_descriptions, 
-                                         spot_prices=spot_prices, price_timestamp=price_timestamp, 
-                                         retrieval_timestamp=retrieval_timestamp)
-        if not prices:
-            raise NOT_FOUND_DB_EXCEPTION
+        storage = AsyncSpot(logger)
+        prices = await storage.get_spot_prices(
+            ids=ids,
+            regions=regions,
+            av_zones=av_zones,
+            instance_types=instance_types,
+            product_descriptions=product_descriptions,
+            spot_prices=spot_prices,
+            price_timestamp=price_timestamp,
+            retrieval_timestamp=retrieval_timestamp,
+        )
+    except Exception as e:
+        logger.error(e)
+        raise INTERNAL_SERVER_EXCEPTION
 
-        if not graph:
-            response_data = [SpotPriceResponse(
+    if not prices:
+        logger.error("No prices found")
+        raise NOT_FOUND_DB_EXCEPTION
+
+    if not graph:
+        response_data = [
+            SpotPriceResponse(
                 id=price[0],
                 region=price[1],
                 av_zone=price[2],
@@ -49,27 +68,26 @@ async def get_spot_prices(
                 product_description=price[4],
                 spot_price=price[5],
                 price_timestamp=price[6],
-                retrieval_timestamp=price[7]
-            ) for price in prices]
-            
-            return response_data
-        
-        else:
-            return format_data_for_graphing(prices)
-    
-    except Exception as e:
-        logger.error(e)
-        raise INTERNAL_SERVER_EXCEPTION
-    
+                retrieval_timestamp=price[7],
+            )
+            for price in prices
+        ]
 
-@router.get("/lastretrieval", response_model=SpotPriceResponse)
-async def get_lastretrieval() -> SpotPriceResponse:
+        return response_data
+
+    else:
+        return format_data_for_graphing(prices)
+
+
+@router.get("/lastretrieval")
+async def get_lastretrieval():
     try:
-        storage = postgres.PostgresClient(logger)
-        price = storage.get_last_price()
+        storage = AsyncSpot(logger)
+        price = await storage.get_last_price()
+
         if not price:
             raise NOT_FOUND_DB_EXCEPTION
-        
+
         response_data = SpotPriceResponse(
             id=price[0],
             region=price[1],
@@ -78,7 +96,7 @@ async def get_lastretrieval() -> SpotPriceResponse:
             product_description=price[4],
             spot_price=price[5],
             price_timestamp=price[6],
-            retrieval_timestamp=price[7]
+            retrieval_timestamp=price[7],
         )
         return response_data
 
@@ -90,21 +108,29 @@ async def get_lastretrieval() -> SpotPriceResponse:
 @router.get("/availabilityzone", response_model=Dict[str, List[str]])
 async def get_availabilityzone() -> Dict[str, List[str]]:
     try:
-        storage = postgres.PostgresClient(logger)
-        spot_azs = storage.get_av_zones()
+        storage = AsyncSpot(logger)
+        spot_azs = await storage.get_av_zones()
 
         return spot_azs
 
     except Exception as e:
         logger.error(e)
         raise INTERNAL_SERVER_EXCEPTION
-    
+
 
 @router.get("/info")
-async def get_attributes():
+async def get_attributes(
+    extended: bool = Query(
+        False,
+        description="Return extended attributes. Includes per region av. zones, instance types and product descriptions",
+    )
+):
     try:
-        storage = postgres.PostgresClient(logger)
-        response = storage.attributes_regions(spot=True)
+        storage = AsyncSpot(logger)
+        if not extended:
+            response = await storage.attributes_general(spot=True)
+        else:
+            response = await storage.attributes_all_regions(spot=True)
 
         return response
 
@@ -116,10 +142,10 @@ async def get_attributes():
 @router.get("/overview")
 async def overview():
     try:
-        storage = postgres.PostgresClient(logger)
-        res = storage.overview(spot=True)
+        storage = AsyncSpot(logger)
+        res = await storage.overview(spot=True)
         return res
 
     except Exception as e:
-        logger.error(e)
+        logger.error(e, exc_info=True)
         raise INTERNAL_SERVER_EXCEPTION

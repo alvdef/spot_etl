@@ -7,20 +7,25 @@ from pandas import date_range
 import pytz
 
 from packages.data_collection import aws_data
-from packages.data_storage import local, postgres, storage
-from packages.empty_logger import empty_logger
-from .utils import get_logger, complete_data
+from packages.database.interfaces import AbstractAppStorage
+from packages.database.sync.spot_storage import SyncSpot as PostgresClient
+from packages.empty_logger.empty_logger import EmptyLogger
+from utils import get_logger, complete_data
 
 
 def retrieval_on_demand(storage, regions: list, logger):
     on_demand_prices = aws_data.on_demand_prices(regions, logger)
-    logger.info(f"Retrieved {len(on_demand_prices)} on demand prices. Inserting into database.")
+    logger.info(
+        f"Retrieved {len(on_demand_prices)} on demand prices. Inserting into database."
+    )
     storage.insert_on_demand_prices(on_demand_prices)
-    
+
     return len(on_demand_prices)
 
 
-def region_retrieval_spot(region: str, start_time: datetime, end_time: datetime, logger=empty_logger.EmptyLogger()) -> 'tuple[str, list, dict]':
+def region_retrieval_spot(
+    region: str, start_time: datetime, end_time: datetime, logger=EmptyLogger()
+) -> "tuple[str, list, dict]":
     """
     Retrieves spot prices for a given region and time range.
 
@@ -36,25 +41,31 @@ def region_retrieval_spot(region: str, start_time: datetime, end_time: datetime,
     try:
         ec2_reg = aws_data.AWSRegionClient(region, logger)
         spot_prices = []
-        for hour in date_range(start=start_time, end=end_time, freq='H'):
+        for hour in date_range(start=start_time, end=end_time, freq="H"):
             spot_prices_hour = ec2_reg.spot_prices_hour(hour)
             spot_prices.extend(spot_prices_hour)
-        
+
         stats = {
-            'region': region,
-            'num_prices': len(spot_prices),
-            'num_az': len(ec2_reg.availability_zones),
-            'num_it': len(ec2_reg.instance_types)
+            "region": region,
+            "num_prices": len(spot_prices),
+            "num_az": len(ec2_reg.availability_zones),
+            "num_it": len(ec2_reg.instance_types),
         }
-        
+
         return region, spot_prices, stats
-    
+
     except Exception as e:
         logger.error(f"Error in region_retrieval ({region}): {e}", exc_info=True)
-        return region, [], {'region': region, 'num_prices': 0, 'num_az': 0, 'num_it': 0}
-  
+        return region, [], {"region": region, "num_prices": 0, "num_az": 0, "num_it": 0}
 
-def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool, on_demand: bool = False, storage: storage.Storage() = None) -> str or bool:
+
+def main(
+    task_id: str,
+    start_time: datetime or bool,
+    end_time: datetime or bool,
+    on_demand: bool = False,
+    storage: AbstractAppStorage = None,
+) -> str or bool:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -68,56 +79,63 @@ def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool,
     """
     logger = get_logger(__name__, task_id)
     logger.info(f"Starting execution at {datetime.now()} for {task_id}")
-   
+
     if not start_time and not end_time:
-        start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
-        end_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+        start_time = datetime.now().replace(
+            minute=0, second=0, microsecond=0
+        ) - timedelta(hours=2)
+        end_time = datetime.now().replace(
+            minute=0, second=0, microsecond=0
+        ) - timedelta(hours=1)
     elif start_time and end_time:
         start_time = start_time.replace(minute=0, second=0, microsecond=0)
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
 
-    if not storage:    
-        storage = postgres.PostgresClient(logger)
-    
+    if not storage:
+        storage = PostgresClient(logger)
+
     try:
         regions = aws_data.get_regions()
         logger.info(f"Got the following regions: {regions}")
-        
+
         msg = ""
         if on_demand:
             logger.info("Retrieving on demand prices")
             num_prices = retrieval_on_demand(storage, regions, logger)
             msg = f"Retrieved {num_prices} on demand prices."
-        
+
         else:
             load_dotenv()
-            tz = pytz.timezone(str(os.getenv('TIMEZONE')))
+            tz = pytz.timezone(str(os.getenv("TIMEZONE")))
             start_time = tz.localize(start_time)
             end_time = tz.localize(end_time)
             logger.info(f"Retrieving spot prices from {start_time} to {end_time}")
-            
+
             new_prices = 0
             with concurrent.futures.ThreadPoolExecutor() as exec:
-                futures = [exec.submit(region_retrieval_spot, region, start_time, end_time, logger) for region in regions]
-                          
+                futures = [
+                    exec.submit(
+                        region_retrieval_spot, region, start_time, end_time, logger
+                    )
+                    for region in regions
+                ]
+
             for future in concurrent.futures.as_completed(futures):
                 region, spot_prices, reg_stats = future.result()
-                new_prices += storage.insert_spot_prices(region, spot_prices)   
-                storage.insert_retrieval_log(task_id, reg_stats, start_time, end_time)      
-                
-            logger.info(f"Retrieved {new_prices} prices from {start_time} to {end_time}")
-            total_prices = 0
-            for timestamp in date_range(start=start_time, end=end_time, freq='H'):
-                timestamp = timestamp.astimezone(pytz.utc)
-                logger.info(f"Completing data for {timestamp}")
-                total_prices += complete_data(storage, timestamp, logger)
-            
+                new_prices += storage.insert_spot_prices(region, spot_prices)
+                storage.insert_retrieval_log(task_id, reg_stats, start_time, end_time)
+
+            logger.info(
+                f"Retrieved {new_prices} prices from {start_time} to {end_time}"
+            )
+            total_prices = complete_data(storage, start_time, end_time, logger)
+
             msg = f"For {len(regions)} regions, retrieved {new_prices} prices from {start_time} to {end_time}. Total prices (including previous) = {total_prices}."
-            
+
         logger.info(msg)
         return msg
-            
-    except Exception as e:  
+
+    except Exception as e:
         logger.error(f"Error on main: {e}", exc_info=True)
         return False
 
@@ -125,37 +143,49 @@ def main(task_id: str, start_time: datetime or bool, end_time: datetime or bool,
 if __name__ == "__main__":
     logger = get_logger(__name__)
     logger.info(f"Starting execution at {datetime.now()}")
-    
+
     parser = argparse.ArgumentParser()
-    parser.add_argument("-s", "--start", type=str, help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.")
-    parser.add_argument("-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH")
-    parser.add_argument("-l", "--local", type=str, help="check local storage instead of database")
-    parser.add_argument("-od", "--ondemand", type=bool, default=False, help="retreives on demand prices instead")
+    parser.add_argument(
+        "-s",
+        "--start",
+        type=str,
+        help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.",
+    )
+    parser.add_argument(
+        "-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH"
+    )
+    parser.add_argument(
+        "-l", "--local", type=str, help="check local storage instead of database"
+    )
+    parser.add_argument(
+        "-od",
+        "--ondemand",
+        type=bool,
+        default=False,
+        help="retreives on demand prices instead",
+    )
     args = parser.parse_args()
-    
-    if args.local:
-        storage = local.LocalStorage(args.local, logger)
-    else:
-        storage = postgres.PostgresClient(logger)
-    
-    
+
+    # if args.local:
+    #     storage = local.LocalStorage(args.local, logger)
+    # else:
+    storage = PostgresClient(logger)
+
     if not args.start and args.end:
         logger.error("Start time must be provided if end time is provided")
         exit(1)
-    
+
     start_time, end_time = False, False
     if args.start:
         if not args.end:
             args.end = datetime.now()
-  
+
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
         end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
-    
-    if not main(start_time, end_time, args.ondemand, storage):  
+
+    if not main(start_time, end_time, args.ondemand, storage):
         # main returned False -> something went wrong
         exit(1)
-    
+
     # everything went well
     exit(0)
-    
-    
