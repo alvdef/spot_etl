@@ -1,0 +1,143 @@
+from packages.empty_logger.empty_logger import EmptyLogger
+from packages.database.asyncr.database_manager import AsyncpgDatabaseManager
+from packages.database.interfaces import AbstractAppStorage
+
+
+class AsyncAppStorage(AbstractAppStorage):
+    def __init__(self, logger=EmptyLogger()) -> None:
+        self.log = logger
+
+    ########################### TASK ###########################
+    async def new_task(self, user_id: str, task: str, ip: str) -> str:
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    INSERT INTO task_logs (user_id, task_type, task_status, ip, exec_start) 
+                    VALUES ($1, $2::task_type, 'running'::task_status, $3, NOW() AT TIME ZONE 'UTC') RETURNING id;
+                """
+
+                task_id = await connection.fetchval(query, user_id, task, ip)
+                return task_id
+
+        except Exception as e:
+            self.log.error(f"Error in new_task: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def get_task_status(self, user_id: str, task_id: str) -> tuple:
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    SELECT * FROM task_logs WHERE user_id=$1 AND id=$2;
+                """
+                task = await connection.fetchrow(query, user_id, task_id)
+                return task
+
+        except Exception as e:
+            self.log.error(f"Error in get_task: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def update_task_status(self, user_id: str, task_id: str, status: str) -> None:
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    UPDATE task_logs SET status=$1::task_status exec_finish = NOW() AT TIME ZONE 'UTC' 
+                    WHERE user_id=$2 AND id=$3"                
+                """
+                await connection.execute(query, status, user_id, task_id)
+
+        except Exception as e:
+            self.log.error(f"Error in update_task_status: {e}")
+            connection.rollback()
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    ########################### USER ###########################
+    async def create_user(self, email: str, roles: "list[str]" = None) -> tuple:
+        roles = ["data"] if roles is None else roles
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    INSERT INTO users (email, roles)
+                    VALUES ($1, $2::role_type[])
+                    RETURNING *;
+                """
+                user = await connection.fetchrow(query, email, roles)
+                return user
+
+        except Exception as e:
+            self.log.error(f"Error in create_user: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def update_user(self, email: str, roles: "list[str]") -> tuple:
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    UPDATE users
+                    SET roles=$1::role_type[]
+                    WHERE email=$2
+                    RETURNING *;
+                """
+                user = await connection.fetchrow(query, roles, email)
+                return user
+
+        except Exception as e:
+            self.log.error(f"Error in update_user: {e}")
+            connection.rollback()
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def get_user(self, email: str):
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    SELECT * FROM users
+                    WHERE email=$1 AND active=true;
+                """
+                user = await connection.fetchrow(query, email)
+                return user
+
+        except Exception as e:
+            self.log.error(f"Error in get_user: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def get_user_by_id(self, user_id: str):
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    SELECT * FROM users
+                    WHERE id=$1 AND active=true;
+                """
+                user = await connection.fetchrow(query, user_id)
+                return user
+
+        except Exception as e:
+            self.log.error(f"Error in get_user_by_id: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def get_role(self, email: str):
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            async with connection.transaction():
+                query = """
+                    SELECT roles FROM users
+                    WHERE email=$1;
+                """
+                role = await connection.fetchval(query, email)
+                return role or []
+
+        except Exception as e:
+            self.log.error(f"Error in get_role: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
