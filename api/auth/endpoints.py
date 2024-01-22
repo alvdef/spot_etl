@@ -23,7 +23,7 @@ auth_app = FastAPI()
 # Set up auth middleware
 SECRET_KEY = os.getenv("SECRET_KEY")
 if SECRET_KEY is None:
-    raise "Missing SECRET_KEY"
+    raise Exception("Missing SECRET_KEY")
 
 auth_app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
 
@@ -33,7 +33,7 @@ async def login(request: Request):
     redirect_uri = request.url_for(
         "validate"
     )  # This creates the url for the /auth endpoint
-    return await oauth.google.authorize_redirect(request, redirect_uri)
+    return await oauth.google.authorize_redirect(request, redirect_uri)  # type: ignore
 
 
 @auth_app.get("/validate", response_model=UserToken)
@@ -43,7 +43,7 @@ async def validate(request: Request, state: str):
             "data": {"redirect_uri": "postmessage"}
         }
     try:
-        token = await oauth.google.authorize_access_token(request)
+        token = await oauth.google.authorize_access_token(request)  # type: ignore
 
     except OAuthError as e:
         logger.error(e)
@@ -58,9 +58,8 @@ async def validate(request: Request, state: str):
     try:
         storage = AppStorage(logger=logger)
         user = await storage.get_user(user_email)
-        print(user)
         if user is None or user is False:
-            print("User not found")
+            logger.error("User not found")
             raise NON_VALID_USER_EXCEPTION
 
     except Exception as e:

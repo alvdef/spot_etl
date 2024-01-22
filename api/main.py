@@ -1,6 +1,7 @@
-from contextlib import asynccontextmanager
+from typing import List
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 
 from packages.database.asyncr.database_manager import (
     AsyncpgDatabaseManager as DatabaseManager,
@@ -43,7 +44,7 @@ async def hello_world():
 
 
 @app.get("/status")
-async def status(roles: "list[str]" = Depends(data_role)):
+async def status(roles: List[str] = Depends(data_role)):
     return {
         "serviceRunningSince": service_start,
         "tasksStatus": task_manager.task_status_summary(),

@@ -1,25 +1,14 @@
-class EmptyLogger:
+import logging
+
+
+class EmptyLogger(logging.Logger):
     """
     A logger class that does nothing. All log methods are no-op.
     """
 
-    def __init__(self):
-        pass
+    def __init__(self, name="root", level=logging.NOTSET):
+        super().__init__(name, level)
 
-    def error(self, *args, **kwargs):
-        pass
-
-    def info(self, *args, **kwargs):
-        pass
-
-    def warning(self, *args, **kwargs):
-        pass
-
-    def debug(self, *args, **kwargs):
-        pass
-
-    def critical(self, *args, **kwargs):
-        pass
-
-    def exception(self, *args, **kwargs):
+    def _log(self, level, msg, args, **kwargs):
+        # Override _log method to make it a no-op
         pass

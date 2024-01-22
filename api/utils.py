@@ -1,11 +1,11 @@
+from typing import Dict, List, Optional, Tuple, Union
 from datetime import datetime
 from fastapi import HTTPException
 from collections import defaultdict
-from typing import Dict, List
 import numpy as np
 
 
-def format_data_for_graphing(prices: List[List]) -> Dict[str, List]:
+def format_data_for_graphing(prices: List[Tuple]) -> Dict[str, List]:
     # Initialize the data structure
     data = {"datasets": []}
 
@@ -27,9 +27,9 @@ def format_data_for_graphing(prices: List[List]) -> Dict[str, List]:
         for ts in sorted(set(all_timestamps)):
             if ts in timestamp_group:
                 # Calculate the average price and count distinct prices
-                prices = timestamp_group[ts]
-                num_prices = len(prices)
-                avg_price = sum(prices) / num_prices
+                pr = timestamp_group[ts]
+                num_prices = len(pr)
+                avg_price = sum(pr) / num_prices
                 dataset["data"].append(avg_price)
             else:
                 dataset["data"].append(None)
@@ -58,7 +58,9 @@ def format_data_for_graphing(prices: List[List]) -> Dict[str, List]:
     return data
 
 
-def handle_dates(start: str or None, end: str or None) -> "tuple[datetime, datetime]":
+def handle_dates(
+    start: Optional[str], end: Optional[str]
+) -> Tuple[Union[datetime, bool], Union[datetime, bool]]:
     """
     Given a start and end, returns a tuple with the sanitized values.
     If start or end are not provided, they will default to False.
@@ -66,23 +68,25 @@ def handle_dates(start: str or None, end: str or None) -> "tuple[datetime, datet
     If only end is provided, an error will be raised.
     If start is greater than end, an error will be raised.
     """
+    start_ret = False
+    end_ret = False
+
     if not start and not end:
-        start = False
-        end = False
+        pass  # No changes needed for the default values
     elif start and not end:
-        start = datetime.strptime(start, "%Y-%m-%d-%H")
-        end = datetime.now()
+        start_ret = datetime.strptime(start, "%Y-%m-%d-%H")
+        end_ret = datetime.now()
     elif not start and end:
         raise HTTPException(status_code=400, detail="end provided without start")
     elif start and end:
-        start = datetime.strptime(start, "%Y-%m-%d-%H")
-        end = datetime.strptime(end, "%Y-%m-%d-%H")
-        if start > end:
+        start_ret = datetime.strptime(start, "%Y-%m-%d-%H")
+        end_ret = datetime.strptime(end, "%Y-%m-%d-%H")
+        if start_ret > end_ret:
             raise HTTPException(status_code=400, detail="start greater than end")
         now = datetime.now()
-        if start > now or end > now:
+        if start_ret > now or end_ret > now:
             raise HTTPException(
                 status_code=400, detail="start or end is greater than current datetime"
             )
 
-    return start, end
+    return start_ret, end_ret

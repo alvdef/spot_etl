@@ -1,3 +1,4 @@
+from typing import Dict, List, Optional, Tuple
 from packages.empty_logger.empty_logger import EmptyLogger
 from packages.database.asyncr.database_manager import AsyncpgDatabaseManager
 from packages.database.interfaces import AbstractAppStorage
@@ -8,7 +9,7 @@ class AsyncAppStorage(AbstractAppStorage):
         self.log = logger
 
     ########################### TASK ###########################
-    async def new_task(self, user_id: str, task: str, ip: str) -> str:
+    async def new_task(self, user_id: str, task: str, ip: str) -> Optional[str]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():
@@ -22,10 +23,11 @@ class AsyncAppStorage(AbstractAppStorage):
 
         except Exception as e:
             self.log.error(f"Error in new_task: {e}")
+            return None
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_task_status(self, user_id: str, task_id: str) -> tuple:
+    async def get_task_status(self, user_id: str, task_id: str) -> Optional[Tuple]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():
@@ -52,12 +54,13 @@ class AsyncAppStorage(AbstractAppStorage):
 
         except Exception as e:
             self.log.error(f"Error in update_task_status: {e}")
-            connection.rollback()
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
     ########################### USER ###########################
-    async def create_user(self, email: str, roles: "list[str]" = None) -> tuple:
+    async def create_user(
+        self, email: str, roles: Optional[List[str]] = None
+    ) -> Optional[Dict]:
         roles = ["data"] if roles is None else roles
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
@@ -75,7 +78,9 @@ class AsyncAppStorage(AbstractAppStorage):
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def update_user(self, email: str, roles: "list[str]") -> tuple:
+    async def update_user(
+        self, email: str, roles: Optional[List[str]]
+    ) -> Optional[Dict]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():
@@ -90,11 +95,10 @@ class AsyncAppStorage(AbstractAppStorage):
 
         except Exception as e:
             self.log.error(f"Error in update_user: {e}")
-            connection.rollback()
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_user(self, email: str):
+    async def get_user(self, email: str) -> Optional[Dict]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():
@@ -110,7 +114,7 @@ class AsyncAppStorage(AbstractAppStorage):
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_user_by_id(self, user_id: str):
+    async def get_user_by_id(self, user_id: str) -> Optional[Dict]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():
@@ -126,7 +130,7 @@ class AsyncAppStorage(AbstractAppStorage):
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_role(self, email: str):
+    async def get_role(self, email: str) -> Optional[List[str]]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():

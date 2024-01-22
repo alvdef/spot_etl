@@ -1,3 +1,4 @@
+from typing import List, Optional
 import json
 import base64
 import os
@@ -10,10 +11,10 @@ from api.models.auth import UserToken
 # config
 API_ALGORITHM = os.getenv("API_ALGORITHM") or "HS256"
 API_ACCESS_TOKEN_EXPIRE_MINUTES = (
-    int(os.getenv("API_ACCESS_TOKEN_EXPIRE_MINUTES")) or 24 * 60
+    int(os.getenv("API_ACCESS_TOKEN_EXPIRE_MINUTES")) or 24 * 60  # type: ignore
 )  # 24 hours
 API_REFRESH_TOKEN_EXPIRE_MINUTES = (
-    int(os.getenv("API_REFRESH_TOKEN_EXPIRE_MINUTES")) or 60 * 24 * 30
+    int(os.getenv("API_REFRESH_TOKEN_EXPIRE_MINUTES")) or 60 * 24 * 30  # type: ignore
 )  # 30 days
 API_SECRET_KEY = os.getenv("API_SECRET_KEY")
 if API_SECRET_KEY is None:
@@ -27,7 +28,7 @@ def create_refresh_token(id: str) -> str:
 
 
 # Create token for an email
-def create_access_token(id: str, roles: "list[str]") -> str:
+def create_access_token(id: str, roles: List[str]) -> str:
     access_token_expires = timedelta(minutes=API_ACCESS_TOKEN_EXPIRE_MINUTES)
     print(roles)
     data = {"sub": id, "roles": roles}
@@ -52,7 +53,7 @@ def read_payload(token: str) -> dict:
 
 
 # encodes the token with the data and an expiracy date
-def __create_jwt_token(*, data: dict, expires_delta: timedelta = None) -> str:
+def __create_jwt_token(*, data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     if expires_delta:
         expire = datetime.utcnow() + expires_delta

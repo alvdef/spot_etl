@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request
 
 from packages.database.asyncr.app_storage import AsyncAppStorage
@@ -23,14 +24,14 @@ async def start_task(
     request: Request,
     task: str,
     user_id: str = Depends(get_user_id),
-    start: str | None = None,
-    end: str | None = None,
-    ondemand: bool | None = False,
-    analysis_operation: str | None = None,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    ondemand: Optional[bool] = False,
+    analysis_operation: Optional[str] = None,
 ):
-    ip = str(request.client.host)
+    ip = str(request.client.host) if request.client is not None else "Unknown"
     # invalid format handled there
-    start, end = handle_dates(start, end)
+    start_time, end_time = handle_dates(start, end)
     storage = AsyncAppStorage(logger)
     task_id = await storage.new_task(user_id, task, ip)
     if task_id is None:
@@ -39,11 +40,17 @@ async def start_task(
     try:
         if task == "retrieval":
             task_manager.submit_task(
-                task_id, user_id, retrieval_main, task_id, start, end, ondemand
+                task_id,
+                user_id,
+                retrieval_main,
+                task_id,
+                start_time,
+                end_time,
+                ondemand,
             )
         elif task == "control":
             task_manager.submit_task(
-                task_id, user_id, control_main, start, end, ondemand
+                task_id, user_id, control_main, start_time, end_time, ondemand
             )
         elif task == "analytics":
             if analysis_operation is None:
@@ -51,7 +58,7 @@ async def start_task(
                     status_code=400, detail="No analysis operation provided"
                 )
 
-            # task_manager.submit_task(task_id, user_id, stats_main, analysis_operation, start, end)
+            # task_manager.submit_task(task_id, user_id, stats_main, analysis_operation, start_time, end_time)
         else:
             raise HTTPException(status_code=400, detail=f"Invalid task: {task}")
 
@@ -104,6 +111,9 @@ async def status_task(
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))  # finished/could not cancel
+
+    if status is None:
+        raise HTTPException(status_code=404, detail="No task found")
 
     return {
         "task_id": status[0],

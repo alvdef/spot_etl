@@ -1,4 +1,4 @@
-from typing import Annotated, List
+from typing import Annotated, Dict, List, Union
 from fastapi import Depends
 from fastapi.security import OAuth2AuthorizationCodeBearer
 from jwt import ExpiredSignatureError, InvalidTokenError
@@ -19,7 +19,9 @@ oauth2_scheme = OAuth2AuthorizationCodeBearer(
 )
 
 
-def verify_token(user_token: Annotated[str, Depends(oauth2_scheme)]) -> str:
+def verify_token(
+    user_token: Annotated[str, Depends(oauth2_scheme)]
+) -> Dict[str, Union[str, List[str]]]:
     if user_token is None:
         logger.error("No token")
         raise BAD_REQUEST_EXCEPTION
@@ -37,11 +39,11 @@ def verify_token(user_token: Annotated[str, Depends(oauth2_scheme)]) -> str:
         raise BAD_REQUEST_EXCEPTION
 
 
-def get_user_id(user_token: str = Depends(verify_token)) -> str:
+def get_user_id(user_token: Dict[str, str] = Depends(verify_token)) -> str:
     return user_token.get("sub", "")
 
 
-def get_roles(user_token: str = Depends(verify_token)) -> List[str]:
+def get_roles(user_token: Dict[str, List[str]] = Depends(verify_token)) -> List[str]:
     return user_token.get("roles", [])
 
 

@@ -1,7 +1,6 @@
 import datetime
 import logging
 import os
-
 from dotenv import load_dotenv
 
 from packages.api_tasks import api_tasks

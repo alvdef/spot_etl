@@ -1,94 +1,95 @@
-def build_spot_price_query(
-    ids=None,
-    regions=None,
-    av_zones=None,
-    instance_types=None,
-    product_descriptions=None,
-    spot_prices=None,
-    price_timestamp=None,
-    retrieval_timestamp=None,
-    limit=None,
-    offset=None,
+from typing import List, Optional, Tuple
+from datetime import datetime
+
+
+def build_price_query(
+    spot: bool,
+    ids: Optional[List[int]] = None,
+    regions: Optional[List[str]] = None,
+    av_zones: Optional[List[str]] = None,
+    instance_types: Optional[List[str]] = None,
+    product_descriptions: Optional[List[str]] = None,
+    prices: Optional[List[float]] = None,
+    price_timestamp: Optional[Tuple[datetime, datetime]] = None,
+    retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
 ):
-    query = """
-        SELECT id, region, av_zone, instance_type, product_description, spot_price, price_timestamp
-        AT TIME ZONE 'UTC' AS utc_price_timestamp, retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM spot_prices WHERE 1=1
-    """
-    # Check each parameter and add corresponding conditions to the query.
+    if spot:
+        query = """
+            SELECT id, region, av_zone, instance_type, product_description, spot_price, price_timestamp
+            AT TIME ZONE 'UTC' AS utc_price_timestamp, retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM spot_prices WHERE 1=1
+        """
+    else:
+        query = """
+            SELECT * FROM on_demand_prices WHERE 1=1
+        """
+
+    params = []
+    param_count = 1
     if ids:
-        query += f" AND id IN ({','.join([str(id) for id in ids])})"
+        query += f" AND id = ANY(${param_count})"
+        params.append(ids)
+        param_count += 1
 
     if regions and regions != [""]:
-        regions_str = ",".join([f"'{region}'" for region in regions])
-        query += f" AND region IN ({regions_str})"
+        query += f" AND region = ANY(${param_count})"
+        params.append(regions)
+        param_count += 1
 
     if av_zones and av_zones != [""]:
-        av_zones_str = ",".join([f"'{av_zone}'" for av_zone in av_zones])
-        query += f" AND av_zone IN ({av_zones_str})"
+        query += f" AND av_zone = ANY(${param_count})"
+        params.append(av_zones)
+        param_count += 1
 
     if instance_types and instance_types != [""]:
-        instance_types_str = ",".join(
-            [f"'{instance_type}'" for instance_type in instance_types]
-        )
-        query += f" AND instance_type IN ({instance_types_str})"
+        query += f" AND instance_type = ANY(${param_count})"
+        params.append(instance_types)
+        param_count += 1
 
     if product_descriptions and product_descriptions != [""]:
-        product_descriptions_str = ",".join(
-            [f"'{product_description}'" for product_description in product_descriptions]
-        )
-        query += f" AND product_description IN ({product_descriptions_str})"
+        query += f" AND product_description = ANY(${param_count})"
+        params.append(product_descriptions)
+        param_count += 1
 
-    if spot_prices and spot_prices != [""]:
-        prices_str = ",".join([str(spot_price) for spot_price in spot_prices])
-        query += f" AND spot_price IN ({prices_str})"
+    if prices and prices != [""]:
+        if spot:
+            query += f" AND spot_price = ANY(${param_count})"
+        else:
+            query += f" AND on_demand_price = ANY(${param_count})"
+        params.append(prices)
+        param_count += 1
 
     if price_timestamp and price_timestamp != ("", ""):
         start_time, end_time = price_timestamp
         if start_time:
-            query += f" AND price_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
+            query += f" AND price_timestamp >= ${param_count} AT TIME ZONE 'UTC'"
+            params.append(start_time)
+            param_count += 1
         if end_time:
-            query += f" AND price_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
-        if not start_time and end_time:
-            raise Exception("price_timestamp end provided without start")
+            query += f" AND price_timestamp < ${param_count} AT TIME ZONE 'UTC'"
+            params.append(end_time)
+            param_count += 1
+
     if retrieval_timestamp and retrieval_timestamp != ("", ""):
         start_time, end_time = retrieval_timestamp
         if start_time:
-            query += f" AND retrieval_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
+            query += f" AND retrieval_timestamp >= ${param_count} AT TIME ZONE 'UTC'"
+            params.append(start_time)
+            param_count += 1
+
         if end_time:
-            query += f" AND retrieval_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
-        if not start_time and end_time:
-            raise Exception("retrieval_timestamp end provided without start")
+            query += f" AND retrieval_timestamp < ${param_count} AT TIME ZONE 'UTC'"
+            params.append(end_time)
+            param_count += 1
 
     if limit:
-        query += f" LIMIT {limit}"
+        query += f" LIMIT ${param_count}"
+        params.append(limit)
+        param_count += 1
     if offset:
-        query += f" OFFSET {offset}"
+        query += f" OFFSET ${param_count}"
+        params.append(offset)
+        param_count += 1
 
-    return query
-
-
-def build_on_demand_price_query(
-    region=None,
-    instance_type=None,
-    product_description=None,
-    on_demand_price=None,
-    limit=None,
-    offset=None,
-):
-    query = "SELECT * FROM on_demand_prices WHERE 1=1"  # Start with a valid SQL query.
-    # Check each parameter and add corresponding conditions to the query.
-    if region:
-        query += f" AND region = '{region}'"
-    if instance_type:
-        query += f" AND instance_type = '{instance_type}'"
-    if product_description:
-        query += f" AND product_description = '{product_description}'"
-    if on_demand_price is not None:
-        query += f" AND on_demand_price = {on_demand_price}"
-
-    if limit:
-        query += f" LIMIT {limit}"
-    if offset:
-        query += f" OFFSET {offset}"
-
-    return query
+    return query, params

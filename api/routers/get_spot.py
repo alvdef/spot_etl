@@ -1,6 +1,6 @@
+from typing import Dict, List, Union
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query
-from typing import Dict, List
 
 from packages.database.asyncr.spot_storage import AsyncSpot
 
@@ -8,7 +8,7 @@ from api import logger
 from api.dependencies import data_role
 from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 from api.models.info import SpotPriceResponse
-from api.utils import format_data_for_graphing, handle_dates
+from api.utils import format_data_for_graphing
 
 router = APIRouter(
     prefix="/spot",
@@ -18,7 +18,7 @@ router = APIRouter(
 )
 
 
-@router.get("/prices", response_model=List[SpotPriceResponse] | Dict[str, List])
+@router.get("/prices", response_model=Union[List[SpotPriceResponse], Dict[str, List]])
 async def get_spot_prices(
     ids: List[int] = Query(None, description="List of IDs"),
     regions: List[str] = Query(None, description="List of regions"),
@@ -35,8 +35,10 @@ async def get_spot_prices(
     graph: bool = Query(
         False, description="Return data in a format suitable for graphing"
     ),
-) -> List[SpotPriceResponse]:
-    price_timestamp = handle_dates(price_start, price_end)
+    limit: int = Query(None, description="Limit the number of results"),
+    offset: int = Query(None, description="Offset the results"),
+) -> Union[List[SpotPriceResponse], Dict[str, List]]:
+    price_timestamp = (price_start, price_end)
     retrieval_timestamp = (retrieval_start, retrieval_end)
     try:
         storage = AsyncSpot(logger)
@@ -49,6 +51,8 @@ async def get_spot_prices(
             spot_prices=spot_prices,
             price_timestamp=price_timestamp,
             retrieval_timestamp=retrieval_timestamp,
+            limit=limit,
+            offset=offset,
         )
     except Exception as e:
         logger.error(e)
@@ -79,7 +83,7 @@ async def get_spot_prices(
         return format_data_for_graphing(prices)
 
 
-@router.get("/lastretrieval")
+@router.get("/lastretrieval", response_model=SpotPriceResponse)
 async def get_lastretrieval():
     try:
         storage = AsyncSpot(logger)
@@ -109,7 +113,7 @@ async def get_lastretrieval():
 async def get_availabilityzone() -> Dict[str, List[str]]:
     try:
         storage = AsyncSpot(logger)
-        spot_azs = await storage.get_av_zones()
+        spot_azs = await storage.get_all_av_zones()
 
         return spot_azs
 

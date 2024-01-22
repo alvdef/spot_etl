@@ -1,7 +1,5 @@
-"""
-This module contains classes and functions for collecting data from AWS EC2 instances.
-"""
-
+from typing import Any, Dict, List, Tuple
+from logging import Logger
 import asyncio
 import multiprocessing
 import os
@@ -14,9 +12,10 @@ from datetime import datetime, timedelta
 import wget
 import pandas as pd
 
-from ..empty_logger import empty_logger
+from packages.empty_logger.empty_logger import EmptyLogger
 
-NUM_PROCESSES = os.cpu_count() - 1
+cpu_count = os.cpu_count()
+NUM_PROCESSES = None if cpu_count is None else max(cpu_count - 1, 1)
 
 
 def get_regions() -> list:
@@ -24,7 +23,7 @@ def get_regions() -> list:
     Returns a list of all available regions for the EC2 service.
 
     Returns:
-    - A list of strings representing the names of all available regions for the EC2 service.
+    - (list) Strings representing the names of all available regions for the EC2 service.
     """
     return [
         region["RegionName"]
@@ -81,7 +80,7 @@ async def infer_instance_types(vcpu: int, mem_per_cpu: int) -> list:
         return []
 
 
-def format_tuple(price: dict) -> tuple:
+def format_tuple(price: Dict) -> Tuple[str, str, str, str, float, str]:
     """
     Formats the response from describe_spot_price_history into a tuple.
 
@@ -128,9 +127,9 @@ class AWSRegionClient:
     def __init__(
         self,
         reg: str,
-        logger=empty_logger.EmptyLogger(),
+        logger: Logger = EmptyLogger(),
         inst_ty_filter: "list[dict]" = FI,
-        product_description: "list[str]" = PD,
+        product_description: List[str] = PD,
     ):
         """
         Initializes a new instance of the AWSRegionClient class.
@@ -210,7 +209,7 @@ class AWSRegionClient:
 
         return self.__instance_types
 
-    def spot_prices_hour(self, start_time: datetime) -> "list[tuple]":
+    def spot_prices_hour(self, start_time: datetime) -> Tuple[list, int]:
         """
         Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
 
@@ -240,11 +239,11 @@ class AWSRegionClient:
             )
             return [], 0
 
-        return spot_prices
+        return spot_prices, len(spot_prices)
 
     def get_missing_spot_prices(
-        self, records: "list[tuple]", retreival_timestamp: datetime
-    ) -> "list[tuple]":
+        self, records: List[Tuple], retreival_timestamp: datetime
+    ) -> List[Tuple]:
         """
         Retrieves missing spot prices for a given list of records.
 
@@ -255,10 +254,10 @@ class AWSRegionClient:
         - A list of tuples containing the retrieved spot prices and their retrieval timestamps.
         """
 
-        def add_retrieval_timestamp(record: tuple) -> tuple:
-            record = list(record)
-            record.append(retreival_timestamp.strftime("%Y-%m-%d %H:%M:%S"))
-            return tuple(record)
+        def add_retrieval_timestamp(record: Tuple) -> Tuple:
+            record_list = list(record)
+            record_list.append(retreival_timestamp.strftime("%Y-%m-%d %H:%M:%S"))
+            return tuple(record_list)
 
         try:
             prices = []
@@ -297,13 +296,13 @@ class AWSRegionClient:
 
     @staticmethod
     def __request_spot_info(
-        ec2_client: boto3.client,
-        instance_types: "list[str]",
-        prod_desc: "list[str]",
+        ec2_client: Any,
+        instance_types: List[str],
+        prod_desc: List[str],
         start_time: datetime,
         end_time: datetime,
-        av_zone: str = None,
-    ) -> "list[tuple]":
+        av_zone: str | None = None,
+    ) -> List[Tuple]:
         """
         Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
 
@@ -351,12 +350,12 @@ class AWSRegionClient:
 
     @staticmethod
     def __request_spot_info_missing(
-        ec2_client: boto3.client,
+        ec2_client: Any,
         instance_types: str,
         prod_desc: str,
         timestamp: datetime,
         availability_zone: str,
-    ) -> "list[tuple]":
+    ) -> Tuple[str, str, str, str, float, str] | None:
         """
         Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
 
@@ -451,7 +450,11 @@ def __get_on_demand_files(regions, logger):
 
     logger.info(urls)
 
-    num_proc = NUM_PROCESSES if len(urls) > NUM_PROCESSES else len(urls)
+    if NUM_PROCESSES is None:
+        num_proc = 1
+    else:
+        num_proc = NUM_PROCESSES if len(urls) > NUM_PROCESSES else len(urls)
+
     with multiprocessing.Pool(num_proc) as pool:
         temp_dir = tempfile.mkdtemp()
         logger.info(f"Downloading {len(urls)} files to {temp_dir}")

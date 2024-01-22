@@ -1,16 +1,19 @@
+from typing import Dict, List, Optional, Tuple
 from collections import defaultdict
 from datetime import datetime, timedelta
+from logging import Logger
 
 from packages.database.interfaces import AbstractSpotStorage
 from packages.database.asyncr.database_manager import AsyncpgDatabaseManager
-from packages.database.utils import build_on_demand_price_query, build_spot_price_query
+from packages.database.utils import build_price_query
 from packages.empty_logger.empty_logger import EmptyLogger
 
 
 class AsyncSpot(AbstractSpotStorage):
-    def __init__(self, logger=EmptyLogger()) -> None:
+    def __init__(self, logger: Logger = EmptyLogger()) -> None:
         self.log = logger
 
+    ############################# Getters for prices #############################
     async def get_last_price(self):
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
@@ -30,32 +33,33 @@ class AsyncSpot(AbstractSpotStorage):
 
     async def get_spot_prices(
         self,
-        ids: "list[int]" = None,
-        regions: "list[str]" = None,
-        av_zones: "list[str]" = None,
-        instance_types: "list[str]" = None,
-        product_descriptions: "list[str]" = None,
-        spot_prices: "list[float]" = None,
-        price_timestamp: "tuple[datetime, datetime]" = None,
-        retrieval_timestamp: "tuple[datetime, datetime]" = None,
-        limit: int = None,
-        offset: int = None,
-    ) -> "list[tuple]":
+        ids: Optional[List[int]] = None,
+        regions: Optional[List[str]] = None,
+        av_zones: Optional[List[str]] = None,
+        instance_types: Optional[List[str]] = None,
+        product_descriptions: Optional[List[str]] = None,
+        spot_prices: Optional[List[float]] = None,
+        price_timestamp: Optional[Tuple[datetime, datetime]] = None,
+        retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> List[Tuple]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
-            query = build_spot_price_query(
-                ids,
-                regions,
-                av_zones,
-                instance_types,
-                product_descriptions,
-                spot_prices,
-                price_timestamp,
-                retrieval_timestamp,
-                limit,
-                offset,
+            query, params = build_price_query(
+                spot=True,
+                ids=ids,
+                regions=regions,
+                av_zones=av_zones,
+                instance_types=instance_types,
+                product_descriptions=product_descriptions,
+                prices=spot_prices,
+                price_timestamp=price_timestamp,
+                retrieval_timestamp=retrieval_timestamp,
+                limit=limit,
+                offset=offset,
             )
-            result = await connection.fetch(query)
+            result = await connection.fetch(query, *params)
             return result
 
         except Exception as e:
@@ -66,24 +70,25 @@ class AsyncSpot(AbstractSpotStorage):
 
     async def get_on_demand_prices(
         self,
-        region: str = None,
-        instance_type: str = None,
-        product_description: str = None,
-        on_demand_price: float = None,
-        limit: int = None,
-        offset: int = None,
-    ) -> "list[tuple]":
+        regions: Optional[List[str]] = None,
+        instance_types: Optional[List[str]] = None,
+        product_descriptions: Optional[List[str]] = None,
+        on_demand_prices: Optional[List[float]] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> List[Tuple]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
-            query = build_on_demand_price_query(
-                region,
-                instance_type,
-                product_description,
-                on_demand_price,
-                limit,
-                offset,
+            query, params = build_price_query(
+                spot=False,
+                regions=regions,
+                instance_types=instance_types,
+                product_descriptions=product_descriptions,
+                prices=on_demand_prices,
+                limit=limit,
+                offset=offset,
             )
-            result = await connection.fetch(query)
+            result = await connection.fetch(query, *params)
             return result
 
         except Exception as e:
@@ -92,7 +97,7 @@ class AsyncSpot(AbstractSpotStorage):
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_spot_price_curation(self, start: datetime) -> "tuple[list, list]":
+    async def get_spot_price_curation(self, start: datetime) -> List:
         # start y end son las horas para las que buscamos nuevos precios
         end = start + timedelta(hours=1)
 
@@ -111,11 +116,13 @@ class AsyncSpot(AbstractSpotStorage):
 
         except Exception as e:
             self.log.error(f"Error in get_spot_prices_curation: {e}")
-            return [], []
+            return []
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_non_existent_prices(self, spot: bool, region: str = None):
+    async def get_non_existent_prices(
+        self, spot: bool, region: Optional[str] = None
+    ) -> List:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             query = """
@@ -135,7 +142,9 @@ class AsyncSpot(AbstractSpotStorage):
             await AsyncpgDatabaseManager.release_connection(connection)
 
     ############################# Getters for attributes #############################
-    async def get_distinct_values(self, attribute: str, spot: bool, region: str = None):
+    async def __get_distinct_values(
+        self, attribute: str, spot: bool, region: Optional[str] = None
+    ):
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             query = f"SELECT DISTINCT {attribute} FROM {'raw_spot_prices' if spot else 'on_demand_prices'}"
@@ -146,41 +155,47 @@ class AsyncSpot(AbstractSpotStorage):
             return [r[0] for r in result]
 
         except Exception as e:
-            self.log.error(f"Error in get_distinct_values: {e}")
+            self.log.error(
+                f"Error in get_distinct_values {attribute}, spot={spot}, {region}: {e}"
+            )
             return []
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    async def get_regions(self, spot: bool = None) -> list[str]:
-        return await self.get_distinct_values(attribute="region", spot=spot)
+    def get_regions(self, spot: bool):
+        return self.__get_distinct_values(attribute="region", spot=spot)
 
-    async def get_instance_types(self, spot: bool = None, region: str = None) -> list[str]:
-        return await self.get_distinct_values(attribute="instance_type", spot=spot, region=region)
+    def get_instance_types(self, spot: bool, region: Optional[str] = None):
+        return self.__get_distinct_values(
+            attribute="instance_type", spot=spot, region=region
+        )
 
-    async def get_product_descriptions(self, spot: bool = None, region: str = None) -> list[str]:
-        return await self.get_distinct_values(attribute="product_description", spot=spot, region=region)
+    def get_product_descriptions(self, spot: bool, region: Optional[str] = None):
+        return self.__get_distinct_values(
+            attribute="product_description", spot=spot, region=region
+        )
 
-    async def get_av_zones(self, spot: bool = None, region: str = None) -> list[str]:
-        if region:
-            return await self.get_distinct_values(attribute="av_zone", spot=spot, region=region)
-        else:
-            spot_az = defaultdict(list)
-            connection = await AsyncpgDatabaseManager.get_connection()
-            try:
-                query = "SELECT DISTINCT region, av_zone FROM raw_spot_prices WHERE region=$1"
+    def get_region_av_zones(self, region: str):
+        return self.__get_distinct_values(attribute="av_zone", spot=True, region=region)
 
-                spot_results = await connection.fetch(query, region)
-                for region, av_zone in spot_results:
-                    spot_az[region].append(av_zone)
-                spot_az = dict(spot_az)
-                return spot_az
+    async def get_all_av_zones(self) -> Dict[str, List[str]]:
+        spot_az = defaultdict(list)
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            query = "SELECT DISTINCT region, av_zone FROM raw_spot_prices"
+            spot_results = await connection.fetch(query)
+            for region, av_zone in spot_results:
+                spot_az[region].append(av_zone)
 
-            except Exception as e:
-                self.log.error(f"Error in get_av_zones (region={region}): {e}")
-            finally:
-                await AsyncpgDatabaseManager.release_connection(connection)
+            return dict(spot_az)
 
-    async def get_num_prices(self, spot: bool, region: str = None):
+        except Exception as e:
+            self.log.error(f"Error in get_all_av_zones: {e}")
+            return {}
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+    async def get_num_prices(self, spot: bool, region: Optional[str] = None) -> int:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             query = f"SELECT COUNT(*) FROM {'raw_spot_prices' if spot else 'on_demand_prices'}"
@@ -205,7 +220,7 @@ class AsyncSpot(AbstractSpotStorage):
             "instance_type": [],
         }
         if spot:
-            overview["az"] += self.get_av_zones(spot=spot, region=region)
+            overview["az"] += await self.get_region_av_zones(region=region)
 
         overview["num_prices"] = await self.get_num_prices(spot=spot, region=region)
         overview["product_description"] = await self.get_product_descriptions(
@@ -215,12 +230,12 @@ class AsyncSpot(AbstractSpotStorage):
             spot=spot, region=region
         )
 
-        return region, overview
+        return overview
 
     async def attributes_all_regions(self, spot: bool):
         try:
             info = defaultdict(dict)
-            regions = self.get_regions(spot=spot)
+            regions = await self.get_regions(spot=spot)
             for region in regions:
                 info[region] = await self.attributes_one_region(region, spot=spot)
 
@@ -245,9 +260,27 @@ class AsyncSpot(AbstractSpotStorage):
 
     async def overview(self, spot: bool):
         try:
-            overview = defaultdict(dict)
-            overview["num_az"] = 0
-            regions = await self.get_av_zones() if spot else await self.get_regions()
+            overview = {
+                "num_az": 0,
+                "num_regions": 0,
+                "num_instance_type": 0,
+                "num_product_description": 0,
+                "prices": defaultdict(int),
+            }
+
+            if spot:
+                regions = await self.get_all_av_zones()
+                for region, azs in regions.items():
+                    overview["num_az"] += len(azs)
+                    overview["prices"][region] = await self.get_num_prices(
+                        spot=spot, region=region
+                    )
+            else:
+                regions = await self.get_regions(spot=spot)
+                for region in regions:
+                    overview["prices"][region] = await self.get_num_prices(
+                        spot=spot, region=region
+                    )
 
             overview["num_regions"] = len(regions)
             overview["num_instance_type"] = len(
@@ -256,17 +289,7 @@ class AsyncSpot(AbstractSpotStorage):
             overview["num_product_description"] = len(
                 await self.get_product_descriptions(spot=spot)
             )
-            if spot:
-                for region, azs in regions.items():
-                    overview["num_az"] += len(azs)
-                    overview["prices"][region] = await self.get_num_prices(
-                        spot=spot, region=region
-                    )
-            else:
-                for region in regions:
-                    overview["prices"][region] = await self.get_num_prices(
-                        spot=spot, region=region
-                    )
+
             return overview
 
         except Exception as e:

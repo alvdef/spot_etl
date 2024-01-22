@@ -1,10 +1,12 @@
+from typing import Optional
 import concurrent.futures
+from logging import Logger
 
 from packages.empty_logger.empty_logger import EmptyLogger
 
 
-def get_task_manager(logger=None) -> "TaskManager":
-    return TaskManager(logger)
+def get_task_manager(logger: Optional[Logger] = None) -> "TaskManager":
+    return TaskManager() if logger is None else TaskManager(logger)
 
 
 class TaskManager:
@@ -22,7 +24,7 @@ class TaskManager:
     - shutdown(): Shuts down the executor.
     """
 
-    def __init__(self, logger=EmptyLogger()):
+    def __init__(self, logger: Logger = EmptyLogger()):
         self.__tasks = {}
         self.__process_executor = concurrent.futures.ProcessPoolExecutor()
         self.log = logger
@@ -41,17 +43,7 @@ class TaskManager:
         Returns:
         - concurrent.futures.Future: The task.
         """
-        return self.__tasks.get((task_id, user_id))
-
-    def __remove_task(self, task_id: str, user_id: str) -> None:
-        """
-        Removes a task by user_id.
-
-        Args:
-        - task_id (str): The task_id of the task.
-        -user_id (Any): The user_id of the task.
-        """
-        del self.__tasks[(task_id, user_id)]
+        return self.__tasks.get((task_id, user_id), concurrent.futures.Future())
 
     def task_status_summary(self) -> dict:
         """
@@ -108,7 +100,6 @@ class TaskManager:
         - RuntimeError: If there was an error cancelling the task.
         """
         task = self.__get_task(task_id, user_id)
-        print(task)
 
         if task is None:
             raise KeyError("No task running")
@@ -117,9 +108,9 @@ class TaskManager:
         if not task.cancelled():
             raise RuntimeError("Error cancelling task")
         elif task.done():
-            return task.result()
+            return True  # Task was cancelled
         else:
-            return "Task cancelled"
+            return False  # Task is still running
 
     def get_status_one(self, task_id: str, user_id: str) -> str:
         """

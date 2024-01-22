@@ -1,3 +1,4 @@
+from typing import List, Optional, Tuple
 import psycopg2.pool
 
 from packages.empty_logger.empty_logger import EmptyLogger
@@ -18,7 +19,7 @@ class SyncAppStorage(AbstractAppStorage):
         self.log = logger
 
     ########################### TASK ###########################
-    def new_task(self, user_id: str, task: str, ip: str) -> str:
+    def new_task(self, user_id: str, task: str, ip: str) -> Optional[str]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -41,7 +42,7 @@ class SyncAppStorage(AbstractAppStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_task_status(self, user_id: str, task_id: str) -> tuple:
+    def get_task_status(self, user_id: str, task_id: str) -> Optional[Tuple]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -85,7 +86,9 @@ class SyncAppStorage(AbstractAppStorage):
             DatabaseManager.release_connection(connection)
 
     ########################### USER ###########################
-    def create_user(self, email: str, roles: "list[str]" = None) -> tuple:
+    def create_user(
+        self, email: str, roles: Optional[List[str]] = None
+    ) -> Optional[Tuple]:
         roles = ["data"] if roles is None else roles
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
@@ -106,7 +109,7 @@ class SyncAppStorage(AbstractAppStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def update_user(self, email: str, roles: "list[str]") -> tuple:
+    def update_user(self, email: str, roles: List[str]) -> Optional[Tuple]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 

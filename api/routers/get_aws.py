@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
+from api.exceptions import INTERNAL_SERVER_EXCEPTION
 
 from packages.data_collection.aws_data import infer_instance_types
 
@@ -9,7 +9,7 @@ from api.dependencies import data_role
 router = APIRouter(
     prefix="/aws",
     tags=["aws"],
-    # dependencies=[Depends(data_role)],
+    dependencies=[Depends(data_role)],
     responses={404: {"description": "Not found"}},
 )
 

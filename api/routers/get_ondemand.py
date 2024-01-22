@@ -1,12 +1,12 @@
-from fastapi import APIRouter, Depends
 from typing import List
+from fastapi import APIRouter, Depends, Query
 from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 
 from packages.database.asyncr.spot_storage import AsyncSpot
 
 from api import logger
 from api.dependencies import data_role
-from api.models.info import OnDemandPriceQuery, OnDemandPriceResponse
+from api.models.info import OnDemandPriceResponse
 
 router = APIRouter(
     prefix="/ondemand",
@@ -18,11 +18,22 @@ router = APIRouter(
 
 @router.get("/prices", response_model=List[OnDemandPriceResponse])
 async def get_on_demand_prices(
-    query: OnDemandPriceQuery,
+    ids: List[int] = Query(None, description="List of IDs"),
+    regions: List[str] = Query(None, description="List of regions"),
+    instance_types: List[str] = Query(None, description="List of instance types"),
+    product_descriptions: List[str] = Query(
+        None, description="List of product descriptions"
+    ),
+    on_demand_prices: List[float] = Query(None, description="List of spot prices"),
 ) -> List[OnDemandPriceResponse]:
     try:
         storage = AsyncSpot(logger)
-        prices = await storage.get_on_demand_prices(**query.model_dump())
+        prices = await storage.get_on_demand_prices(
+            regions=regions,
+            instance_types=instance_types,
+            product_descriptions=product_descriptions,
+            on_demand_prices=on_demand_prices,
+        )
         if not prices:
             raise NOT_FOUND_DB_EXCEPTION
 
@@ -47,7 +58,7 @@ async def get_on_demand_prices(
 async def get_regions() -> List[str]:
     try:
         storage = AsyncSpot(logger)
-        od_regions = await storage.get_distinct_values(attribute="region", spot=False)
+        od_regions = await storage.get_regions(spot=False)
 
         return od_regions
 

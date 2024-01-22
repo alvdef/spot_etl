@@ -1,6 +1,8 @@
+from typing import Dict, List, Optional, Tuple
 import concurrent.futures
 from collections import defaultdict
 from datetime import datetime, timedelta
+from logging import Logger
 import psycopg2.pool
 import os
 
@@ -12,7 +14,7 @@ from packages.empty_logger.empty_logger import EmptyLogger
 
 
 class SyncSpot(AbstractSpotStorage):
-    def __init__(self, logger=EmptyLogger()) -> None:
+    def __init__(self, logger: Logger = EmptyLogger()) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
 
@@ -20,6 +22,7 @@ class SyncSpot(AbstractSpotStorage):
         - logger: An instance of a logger object to use for logging.
         """
         self.log = logger
+        self.sql_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sql")
 
     def get_last_price(self):
         connection = DatabaseManager.get_connection()
@@ -40,17 +43,17 @@ class SyncSpot(AbstractSpotStorage):
 
     def get_spot_prices(
         self,
-        ids: "list[int]" = None,
-        regions: "list[str]" = None,
-        av_zones: "list[str]" = None,
-        instance_types: "list[str]" = None,
-        product_descriptions: "list[str]" = None,
-        spot_prices: "list[float]" = None,
-        price_timestamp: "tuple[datetime, datetime]" = None,
-        retrieval_timestamp: "tuple[datetime, datetime]" = None,
-        limit: int = None,
-        offset: int = None,
-    ) -> "list[tuple]":
+        ids: Optional[List[int]] = None,
+        regions: Optional[List[str]] = None,
+        av_zones: Optional[List[str]] = None,
+        instance_types: Optional[List[str]] = None,
+        product_descriptions: Optional[List[str]] = None,
+        spot_prices: Optional[List[float]] = None,
+        price_timestamp: Optional[Tuple[datetime, datetime]] = None,
+        retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> List[Tuple]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -130,13 +133,13 @@ class SyncSpot(AbstractSpotStorage):
 
     def get_on_demand_prices(
         self,
-        region: str = None,
-        instance_type: str = None,
-        product_description: str = None,
-        on_demand_price: float = None,
-        limit: int = None,
-        offset: int = None,
-    ) -> "list[tuple]":
+        region: Optional[str] = None,
+        instance_type: Optional[str] = None,
+        product_description: Optional[str] = None,
+        on_demand_price: Optional[float] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> List[Tuple]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -191,12 +194,12 @@ class SyncSpot(AbstractSpotStorage):
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in get_spot_prices_curation: {e}")
-            return [], []
+            return []
         finally:
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_non_existent_prices(self, spot: bool, region: str = None):
+    def get_non_existent_prices(self, spot: bool, region: Optional[str] = None):
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -221,7 +224,7 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_regions(self, spot: bool = None):
+    def get_regions(self, spot: Optional[bool] = None):
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -242,26 +245,19 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_av_zones(self, region: str = None) -> "tuple[list, list]":
+    def get_region_av_zones(self, region: str) -> List[str]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            query = "SELECT DISTINCT region, av_zone FROM raw_spot_prices"
-            if region:
-                query += f" WHERE region='{region}'"
-
-            cursor.execute(query)
+            query = (
+                "SELECT DISTINCT region, av_zone FROM raw_spot_prices WHERE region=%s"
+            )
+            cursor.execute(query, region)
             spot_results = cursor.fetchall()
             cursor.close()
 
-            if region:
-                spot_az = [tuple[1] for tuple in spot_results]
-            else:
-                spot_az = defaultdict(list)
-                for region, av_zone in spot_results:
-                    spot_az[region].append(av_zone)
-                spot_az = dict(spot_az)
+            spot_az = [tuple[1] for tuple in spot_results]
             return spot_az
 
         except:
@@ -271,7 +267,33 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_instance_types(self, spot: bool, region: str = None):
+    def get_all_av_zones(self) -> Dict[str, List[str]]:
+        connection = DatabaseManager.get_connection()
+        cursor = connection.cursor()
+
+        try:
+            query = (
+                "SELECT DISTINCT region, av_zone FROM raw_spot_prices WHERE region=%s"
+            )
+
+            cursor.execute(query)
+            spot_results = cursor.fetchall()
+            cursor.close()
+
+            spot_az = defaultdict(list)
+            for region, av_zone in spot_results:
+                spot_az[region].append(av_zone)
+            spot_az = dict(spot_az)
+            return spot_az
+
+        except:
+            self.log.error(f"Error retrieving regions and availability zones")
+            return {}
+        finally:
+            cursor.close()
+            DatabaseManager.release_connection(connection)
+
+    def get_instance_types(self, spot: bool, region: Optional[str] = None) -> List[str]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -294,7 +316,9 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_product_descriptions(self, spot: bool, region: str = None):
+    def get_product_descriptions(
+        self, spot: bool, region: Optional[str] = None
+    ) -> List[str]:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -317,7 +341,7 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def get_num_prices(self, spot: bool, region: str = None):
+    def get_num_prices(self, spot: bool, region: Optional[str] = None) -> int:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -339,25 +363,19 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def insert_non_existent_prices(
-        self, region: str, prices: "list[tuple]", spot: bool
-    ):
+    def insert_non_existent_prices(self, prices: List[Tuple], spot: bool) -> int:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/non_existent_prices.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/non_existent_prices.sql")
             cursor.executemany(
                 open(insert_file, "r").read(), [(spot,) + price for price in prices]
             )
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(
-                f'Inserted {total_rows} non existent prices for region "{region}"'
-            )
+            self.log.info(f"Inserted {total_rows} non existent prices")
 
             cursor.close()
             return total_rows
@@ -370,14 +388,12 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def insert_on_demand_prices(self, prices: "list[tuple]") -> int:
+    def insert_on_demand_prices(self, prices: List[Tuple]) -> int:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/on_demand_price.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/on_demand_price.sql")
             cursor.executemany(open(insert_file, "r").read(), prices)
 
             connection.commit()
@@ -395,14 +411,12 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def insert_curated_ids(self, ids: "list[int]", timestamp: datetime) -> int:
+    def insert_curated_ids(self, ids: List[int], timestamp: datetime) -> int:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/curated_price_id.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/curated_price_id.sql")
             cursor.executemany(
                 open(insert_file, "r").read(), [(id, timestamp) for id in ids]
             )
@@ -426,7 +440,7 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def insert_spot_prices(self, region: str, spot_array: "list[tuple]") -> int:
+    def insert_spot_prices(self, region: str, spot_array: List[Tuple]) -> int:
         if not spot_array:
             self.log.info(f'No spot prices to insert for region "{region}"')
             return 0
@@ -436,12 +450,10 @@ class SyncSpot(AbstractSpotStorage):
 
         try:
             if len(spot_array[0]) == 6:
-                insert_file = os.path.join(
-                    os.path.dirname(__file__), "sql/insert/raw_spot_price.sql"
-                )
+                insert_file = os.path.join(self.sql_dir, "insert/raw_spot_price.sql")
             elif len(spot_array[0]) == 7:
                 insert_file = os.path.join(
-                    os.path.dirname(__file__), "sql/insert/complete_spot_price.sql"
+                    self.sql_dir, "insert/complete_spot_price.sql"
                 )
             else:
                 raise Exception("Invalid number of elements in spot price tuple")
@@ -467,14 +479,12 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def insert_price_stats(self, stats: "list[tuple]") -> int:
+    def insert_price_stats(self, stats: List[Tuple]) -> int:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/price_stats.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/price_stats.sql")
             cursor.executemany(open(insert_file, "r").read(), stats)
 
             connection.commit()
@@ -492,14 +502,12 @@ class SyncSpot(AbstractSpotStorage):
             cursor.close()
             DatabaseManager.release_connection(connection)
 
-    def insert_price_frequency(self, stats: "list[tuple]") -> int:
+    def insert_price_frequency(self, stats: List[Tuple]) -> int:
         connection = DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/price_frequency.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/price_frequency.sql")
             cursor.executemany(open(insert_file, "r").read(), stats)
 
             connection.commit()
@@ -524,9 +532,7 @@ class SyncSpot(AbstractSpotStorage):
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/log_retrieval.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/log_retrieval.sql")
             cursor.execute(
                 open(insert_file, "r").read(),
                 (
@@ -558,9 +564,7 @@ class SyncSpot(AbstractSpotStorage):
         cursor = connection.cursor()
 
         try:
-            insert_file = os.path.join(
-                os.path.dirname(__file__), "sql/insert/log_control.sql"
-            )
+            insert_file = os.path.join(self.sql_dir, "insert/log_control.sql")
             cursor.execute(
                 open(insert_file, "r").read(),
                 (
@@ -594,7 +598,7 @@ class SyncSpot(AbstractSpotStorage):
             "instance_type": [],
         }
         if spot:
-            overview["az"] += self.get_av_zones(region)
+            overview["az"] += self.get_region_av_zones(region)
 
         overview["num_prices"] = self.get_num_prices(spot=spot, region=region)
         overview["product_description"] = self.get_product_descriptions(
@@ -612,7 +616,7 @@ class SyncSpot(AbstractSpotStorage):
             futures = []
             with concurrent.futures.ThreadPoolExecutor() as exec:
                 for region in regions:
-                    pg = PostgresClient(self.log)
+                    pg = SyncSpot(self.log)
                     futures.append(
                         exec.submit(pg.attributes_one_region, region, spot=spot)
                     )
@@ -629,11 +633,10 @@ class SyncSpot(AbstractSpotStorage):
     def attributes_general(self, spot: bool):
         try:
             info = {}
-            pg = PostgresClient(self.log)
 
-            info["regions"] = pg.get_regions(spot=spot)
-            info["instance_types"] = pg.get_instance_types(spot=spot)
-            info["product_descriptions"] = pg.get_product_descriptions(spot=spot)
+            info["regions"] = self.get_regions(spot=spot)
+            info["instance_types"] = self.get_instance_types(spot=spot)
+            info["product_descriptions"] = self.get_product_descriptions(spot=spot)
 
             return info
 
@@ -642,27 +645,32 @@ class SyncSpot(AbstractSpotStorage):
 
     def overview(self, spot: bool):
         try:
-            overview = defaultdict(dict)
-            overview["num_az"] = 0
-            regions = self.get_av_zones() if spot else self.get_regions(spot=spot)
+            overview = {
+                "num_az": 0,
+                "num_regions": 0,
+                "num_instance_type": 0,
+                "num_product_description": 0,
+                "prices": defaultdict(int),
+            }
 
-            overview["num_regions"] = len(regions)
-            overview["num_instance_type"] = len(self.get_instance_types(spot=spot))
-            overview["num_product_description"] = len(
-                self.get_product_descriptions(spot=spot)
-            )
             if spot:
+                regions = self.get_all_av_zones()
                 for region, azs in regions.items():
                     overview["num_az"] += len(azs)
                     overview["prices"][region] = self.get_num_prices(
                         spot=spot, region=region
                     )
             else:
+                regions = self.get_regions(spot=spot)
                 for region in regions:
                     overview["prices"][region] = self.get_num_prices(
                         spot=spot, region=region
                     )
-
+            overview["num_regions"] = len(regions)
+            overview["num_instance_type"] = len(self.get_instance_types(spot=spot))
+            overview["num_product_description"] = len(
+                self.get_product_descriptions(spot=spot)
+            )
             return overview
 
         except Exception as e:

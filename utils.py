@@ -1,6 +1,7 @@
-import datetime
+from datetime import datetime, timedelta
 import logging
 import os
+from typing import Any, Dict
 
 from pandas import date_range
 import pytz
@@ -10,6 +11,8 @@ from packages.empty_logger.empty_logger import EmptyLogger
 
 
 class ContextLoggerAdapter(logging.LoggerAdapter):
+    extra: Dict[str, Any] = {}  # Add this line to declare the type of extra
+
     def process(self, msg, kwargs):
         process_id = self.extra.get("process_id")
         if process_id:
@@ -39,7 +42,7 @@ def get_logger(invoker_name: str, process_id: str = "") -> logging.Logger:
         # Add handlers to the logger
         logger.addHandler(handler)
 
-    return ContextLoggerAdapter(logger, {"process_id": process_id})
+    return ContextLoggerAdapter(logger, {"process_id": process_id})  # type: ignore
 
 
 def get_file_basename(file_path: str) -> str:
@@ -72,13 +75,13 @@ def complete_data(
     storage: AbstractSpotStorage,
     start_time: datetime,
     end_time: datetime,
-    logger=EmptyLogger(),
+    logger: logging.Logger = EmptyLogger(),
 ) -> int:
     try:
         # Retrieve last_prices only once
         # _, previous_prices = storage.get_spot_price_curation(start_time)
         previous_prices = storage.get_spot_prices(
-            retrieval_timestamp=(start_time, start_time + datetime.timedelta(hours=1))
+            retrieval_timestamp=(start_time, start_time + timedelta(hours=1))
         )
 
         # Create a dictionary with the tuple of prices as the key and the id as the value
