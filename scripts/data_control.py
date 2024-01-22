@@ -1,29 +1,29 @@
+from typing import Dict, List, Optional, Set, Tuple, Union
 import concurrent.futures
 import argparse
+from logging import Logger
 import os
 from datetime import datetime, timedelta
-from attr import attributes
 from dotenv import load_dotenv
-from pandas import date_range
 import pytz
 
 from packages.data_collection import aws_data
-from packages.database.interfaces import AbstractAppStorage, AbstractSpotStorage
-from packages.database.sync.spot_storage import SyncSpot as PostgresClient
+from packages.database.interfaces import AbstractSpotStorage
+from packages.database.sync.database_manager import Psycopg2DatabaseManager
+from packages.database.sync.spot_storage import SyncSpot
 from packages.empty_logger.empty_logger import EmptyLogger
 from utils import get_logger, complete_data
 
 
 def infer_missing_spot_prices(
-    records: "list[tuple]",
-    previous_non_existent: "list[tuple]",
-    availability_zones: "list[str]",
-    instance_types: "list[str]",
-    product_descriptions: "list[str]",
-) -> "tuple[set, dict]":
-    """ """
+    records: List[Tuple],
+    previous_non_existent: List[Tuple],
+    availability_zones: List[str],
+    instance_types: List[str],
+    product_descriptions: List[str],
+) -> Tuple[Set, int]:
     if not records:
-        return set(), {"total": 0, "missing": 0}
+        return set(), 0
 
     # Get the retrieval timestamp and region from the first record.
     # id, region, az, it, os, sp, pt, rt
@@ -50,19 +50,14 @@ def infer_missing_spot_prices(
     # Get the set of missing tuples by subtracting the existing tuples from the set of all tuples
     missing_tuples = all_tuples - existing_tuples
 
-    stats = {
-        "total": len(all_tuples),
-        "missing": len(missing_tuples),
-    }
-    return missing_tuples, stats
+    return missing_tuples, len(all_tuples)
 
 
 def region_retrieval_missing_spot(
-    region: str, timestamp: datetime, logger=EmptyLogger()
-) -> "tuple[str, list, dict]":
-    """ """
+    region: str, timestamp: datetime, logger: Logger = EmptyLogger()
+) -> Tuple[str, List, List, Dict]:
     try:
-        storage = PostgresClient(logger)
+        storage = SyncSpot(logger)
         ec2_reg = aws_data.AWSRegionClient(region, logger)
 
         records = storage.get_spot_prices(
@@ -72,7 +67,7 @@ def region_retrieval_missing_spot(
         logger.info(f"Got {len(records)} spot prices from the database.")
         previous_non_existent = storage.get_non_existent_prices(True, region)
 
-        missing_prices, stats = infer_missing_spot_prices(
+        missing_prices, num_total = infer_missing_spot_prices(
             records,
             previous_non_existent,
             ec2_reg.availability_zones,
@@ -83,7 +78,7 @@ def region_retrieval_missing_spot(
         logger.info(
             f"Fetching data for {len(missing_prices)} missing tuples for {region}"
         )
-        spot_prices = ec2_reg.get_missing_spot_prices(missing_prices, timestamp)
+        spot_prices = ec2_reg.get_missing_spot_prices(list(missing_prices), timestamp)
 
         if spot_prices:
             logger.info(f"Got {len(spot_prices)} missing prices for {region}")
@@ -102,7 +97,7 @@ def region_retrieval_missing_spot(
 
         stats = {
             "region": region,
-            "num_combinations": stats["total"],  # num posibles combinaciones de tuplas
+            "num_combinations": num_total,  # num posibles combinaciones de tuplas
             "num_missing": len(missing_prices)
             if missing_prices
             else 0,  # num combinaciones que faltan en la bbdd
@@ -136,44 +131,48 @@ def region_retrieval_missing_spot(
 
 def main(
     task_id: str,
-    start_time: datetime or bool,
-    end_time: datetime or bool,
+    start_time: Union[datetime, bool],
+    end_time: Union[datetime, bool],
     on_demand: bool = False,
-    storage: AbstractSpotStorage = None,
-) -> str or bool:
-    """ """
+    storage: Optional[AbstractSpotStorage] = None,
+) -> Union[str, bool]:
     logger = get_logger(__name__, task_id)
     logger.info(f"Starting execution at {datetime.now()} for {task_id}")
 
-    if not start_time and not end_time:
+    if isinstance(start_time, bool):
         start_time = datetime.now().replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=2)
+
+    if isinstance(end_time, bool):
         end_time = datetime.now().replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=1)
-    elif start_time and end_time:
+
+    if start_time and isinstance(start_time, datetime):
         start_time = start_time.replace(minute=0, second=0, microsecond=0)
+
+    if end_time and isinstance(end_time, datetime):
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
 
     if not storage:
-        storage = PostgresClient(logger)
+        storage = SyncSpot(logger)
 
     try:
+        Psycopg2DatabaseManager().initialize()
         msg = ""
         if on_demand:
-            regions = storage.get_distinct_values(attribute="region", spot=False)
+            regions = storage.get_regions(spot=False)
             logger.info(f"Got the following on demand regions: {regions}")
             raise Exception("On demand completer not implemented.")
 
         else:
-            regions = storage.get_distinct_values(attribute="region", spot=True)
+            regions = storage.get_regions(spot=True)
             logger.info(f"Got the following spot regions: {regions}")
 
             load_dotenv()
             tz = pytz.timezone(str(os.getenv("TIMEZONE")))
             start_time = tz.localize(start_time)
-            # TODO: Error on main: 'bool' object has no attribute 'tzinfo'
             end_time = tz.localize(end_time)
             logger.info(f"Completing spot prices from {start_time} to {end_time}")
 
@@ -192,25 +191,20 @@ def main(
                 logger.info(f"Got spot and missing prices from {region}")
                 new_prices += storage.insert_spot_prices(region, spot_prices)
                 non_existent_prices += storage.insert_non_existent_prices(
-                    region, non_existent, True
+                    non_existent, True
                 )
-                storage.insert_control_log(task_id, region, stats, start_time)  # TODO
+                storage.insert_non_existent_prices_log(
+                    task_id=task_id,
+                    region=region,
+                    stats=stats,
+                    start_time=start_time,
+                    spot=True,
+                )
 
             logger.info(f"Retrieved {new_prices} missing prices ({start_time})")
             total_prices = 0
             if new_prices != 0:
                 total_prices = complete_data(storage, start_time, end_time, logger)
-
-                # for timestamp in date_range(start=start_time, end=end_time, freq='H'):
-                #     timestamp = timestamp.astimezone(pytz.utc)
-                #     logger.info(f"Completing data for {timestamp}")
-                #     num_new = complete_data(storage, timestamp, logger)
-                #     # si todos los precios tenian asignado el retrieval, no insertara nada. cuando eso pase
-                #     # no tiene sentido seguir actualizando los precios
-                #     if num_new == 0:
-                #         break
-                #     else:
-                #         total_prices += num_new
 
             msg = (
                 f"For {len(regions)} regions, retrieved {new_prices} missing prices ({start_time}). "
@@ -254,7 +248,7 @@ if __name__ == "__main__":
     # if args.local:
     #     storage = local.LocalStorage(args.local, logger)
     # else:
-    storage = PostgresClient(logger)
+    storage = SyncSpot(logger)
 
     if not args.start and args.end:
         logger.error("Start time must be provided if end time is provided")
@@ -263,12 +257,13 @@ if __name__ == "__main__":
     start_time, end_time = False, False
     if args.start:
         if not args.end:
-            args.end = datetime.now()
+            end_time = datetime.now()
+        else:
+            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
-        end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
-    if not main(start_time, end_time, args.ondemand, storage):
+    if not main("", start_time, end_time, args.ondemand, storage):
         # main returned False -> something went wrong
         exit(1)
 

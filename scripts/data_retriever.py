@@ -1,5 +1,7 @@
+from typing import Any, Dict, Optional, Tuple, Union
 import concurrent.futures
 import argparse
+from logging import Logger
 import os
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
@@ -7,8 +9,9 @@ from pandas import date_range
 import pytz
 
 from packages.data_collection import aws_data
-from packages.database.interfaces import AbstractAppStorage
-from packages.database.sync.spot_storage import SyncSpot as PostgresClient
+from packages.database.interfaces import AbstractSpotStorage
+from packages.database.sync.database_manager import Psycopg2DatabaseManager
+from packages.database.sync.spot_storage import SyncSpot
 from packages.empty_logger.empty_logger import EmptyLogger
 from utils import get_logger, complete_data
 
@@ -24,8 +27,11 @@ def retrieval_on_demand(storage, regions: list, logger):
 
 
 def region_retrieval_spot(
-    region: str, start_time: datetime, end_time: datetime, logger=EmptyLogger()
-) -> "tuple[str, list, dict]":
+    region: str,
+    start_time: datetime,
+    end_time: datetime,
+    logger: Logger = EmptyLogger(),
+) -> Tuple[str, Dict[str, Any]]:
     """
     Retrieves spot prices for a given region and time range.
 
@@ -40,31 +46,35 @@ def region_retrieval_spot(
     """
     try:
         ec2_reg = aws_data.AWSRegionClient(region, logger)
-        spot_prices = []
+        storage = SyncSpot(logger)
+        num_prices = 0
+        # spot_prices = []
         for hour in date_range(start=start_time, end=end_time, freq="H"):
-            spot_prices_hour = ec2_reg.spot_prices_hour(hour)
-            spot_prices.extend(spot_prices_hour)
+            spot_prices_hour, num = ec2_reg.spot_prices_hour(hour)
+            num_prices += num
+            storage.insert_spot_prices(region, spot_prices_hour)
+            # spot_prices.extend(spot_prices_hour)
 
         stats = {
             "region": region,
-            "num_prices": len(spot_prices),
+            "num_prices": num_prices,
             "num_az": len(ec2_reg.availability_zones),
             "num_it": len(ec2_reg.instance_types),
         }
 
-        return region, spot_prices, stats
+        return region, stats
 
     except Exception as e:
         logger.error(f"Error in region_retrieval ({region}): {e}", exc_info=True)
-        return region, [], {"region": region, "num_prices": 0, "num_az": 0, "num_it": 0}
+        return region, {"region": region, "num_prices": 0, "num_az": 0, "num_it": 0}
 
 
 def main(
     task_id: str,
-    start_time: datetime or bool,
-    end_time: datetime or bool,
+    start_time: Union[datetime, bool],
+    end_time: Union[datetime, bool],
     on_demand: bool = False,
-    storage: AbstractAppStorage = None,
+    storage: Optional[AbstractSpotStorage] = None,
 ) -> str or bool:
     """
     Retrieve spot prices for a given time range and store them in a database.
@@ -72,7 +82,7 @@ def main(
     Parameters:
     - start_time (datetime or bool): Start time of the time range to retrieve spot prices from. If False, defaults to one hour ago.
     - end_time (datetime or bool): End time of the time range to retrieve spot prices from. If False, defaults to now.
-    - storage (Storage): Storage object to store the retrieved spot prices. If None, defaults to a PostgresClient object.
+    - storage (Storage): Storage object to store the retrieved spot prices. If None, defaults to a SyncSpot object.
 
     Returns:
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
@@ -80,21 +90,27 @@ def main(
     logger = get_logger(__name__, task_id)
     logger.info(f"Starting execution at {datetime.now()} for {task_id}")
 
-    if not start_time and not end_time:
+    if isinstance(start_time, bool):
         start_time = datetime.now().replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=2)
+
+    if isinstance(end_time, bool):
         end_time = datetime.now().replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=1)
-    elif start_time and end_time:
+
+    if start_time and isinstance(start_time, datetime):
         start_time = start_time.replace(minute=0, second=0, microsecond=0)
+
+    if end_time and isinstance(end_time, datetime):
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
 
     if not storage:
-        storage = PostgresClient(logger)
+        storage = SyncSpot(logger=logger)
 
     try:
+        Psycopg2DatabaseManager.initialize()
         regions = aws_data.get_regions()
         logger.info(f"Got the following regions: {regions}")
 
@@ -121,8 +137,9 @@ def main(
                 ]
 
             for future in concurrent.futures.as_completed(futures):
-                region, spot_prices, reg_stats = future.result()
-                new_prices += storage.insert_spot_prices(region, spot_prices)
+                region, reg_stats = future.result()
+                # new_prices += storage.insert_spot_prices(region, spot_prices)
+                new_prices += reg_stats["num_prices"]
                 storage.insert_retrieval_log(task_id, reg_stats, start_time, end_time)
 
             logger.info(
@@ -137,7 +154,7 @@ def main(
 
     except Exception as e:
         logger.error(f"Error on main: {e}", exc_info=True)
-        return False
+        return "Error on main"
 
 
 if __name__ == "__main__":
@@ -169,7 +186,7 @@ if __name__ == "__main__":
     # if args.local:
     #     storage = local.LocalStorage(args.local, logger)
     # else:
-    storage = PostgresClient(logger)
+    storage = SyncSpot(logger)
 
     if not args.start and args.end:
         logger.error("Start time must be provided if end time is provided")
@@ -178,12 +195,13 @@ if __name__ == "__main__":
     start_time, end_time = False, False
     if args.start:
         if not args.end:
-            args.end = datetime.now()
+            end_time = datetime.now()
+        else:
+            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
-        end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
-    if not main(start_time, end_time, args.ondemand, storage):
+    if not main("", start_time, end_time, args.ondemand, storage):
         # main returned False -> something went wrong
         exit(1)
 
