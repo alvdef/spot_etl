@@ -76,8 +76,7 @@ async def infer_instance_types(vcpu: int, mem_per_cpu: int) -> list:
         return instance_types
 
     except Exception as e:
-        print(f"An error occurred while inferring instance types: {e}")
-        return []
+        raise Exception(f"An error occurred while inferring instance types: {e}")
 
 
 def format_tuple(price: Dict) -> Tuple[str, str, str, str, float, str]:

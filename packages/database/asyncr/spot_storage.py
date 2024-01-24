@@ -150,8 +150,10 @@ class AsyncSpot(AbstractSpotStorage):
             query = f"SELECT DISTINCT {attribute} FROM {'raw_spot_prices' if spot else 'on_demand_prices'}"
             if region:
                 query += " WHERE region=$1"
+                result = await connection.fetch(query, region)
+            else:
+                result = await connection.fetch(query)
 
-            result = await connection.fetch(query, region)
             return [r[0] for r in result]
 
         except Exception as e:
@@ -163,7 +165,7 @@ class AsyncSpot(AbstractSpotStorage):
             await AsyncpgDatabaseManager.release_connection(connection)
 
     def get_regions(self, spot: bool):
-        return self.__get_distinct_values(attribute="region", spot=spot)
+        return  self.__get_distinct_values(attribute="region", spot=spot)
 
     def get_instance_types(self, spot: bool, region: Optional[str] = None):
         return self.__get_distinct_values(
@@ -252,7 +254,6 @@ class AsyncSpot(AbstractSpotStorage):
             info["product_descriptions"] = await self.get_product_descriptions(
                 spot=spot
             )
-
             return info
 
         except Exception as e:

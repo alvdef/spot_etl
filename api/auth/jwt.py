@@ -30,7 +30,6 @@ def create_refresh_token(id: str) -> str:
 # Create token for an email
 def create_access_token(id: str, roles: List[str]) -> str:
     access_token_expires = timedelta(minutes=API_ACCESS_TOKEN_EXPIRE_MINUTES)
-    print(roles)
     data = {"sub": id, "roles": roles}
     return __create_jwt_token(data=data, expires_delta=access_token_expires)
 
