@@ -26,7 +26,7 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
                 5, 35, host=host, user=user, password=password, dbname=dbname, port=port
             )
             cls.setup_model()
-            cls.logger.info(f"DatabaseManager initialized. {cls._pool}")
+            cls.logger.debug(f"DatabaseManager initialized. {cls._pool}")
 
         except Exception as e:
             cls.logger.error(f"Error initializing database: {e}")
@@ -67,7 +67,7 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
         if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
             raise Exception("DatabaseManager not initialized.")
         cls._pool.putconn(connection)
-        cls.logger.info(f"Connection released.")
+        cls.logger.debug(f"Connection released.")
 
     @classmethod
     def get_connection(cls):

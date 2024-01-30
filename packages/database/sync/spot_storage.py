@@ -182,7 +182,7 @@ class SyncSpot(AbstractSpotStorage):
 
         try:
             query_last_prices = (
-                f"SELECT id, region, av_zone, instance_type, product_description"
+                f"SELECT id, region, av_zone, instance_type, product_description, price_timestamp" 
                 f" FROM raw_spot_prices WHERE price_timestamp >= '{start}' AT TIME ZONE 'UTC' AND price_timestamp < '{end}' AT TIME ZONE 'UTC'"
             )
 

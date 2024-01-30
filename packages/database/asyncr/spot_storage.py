@@ -104,7 +104,7 @@ class AsyncSpot(AbstractSpotStorage):
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             query_last_prices = """
-                SELECT id, region, av_zone, instance_type, product_description
+                SELECT id, region, av_zone, instance_type, product_description, price_timestamp
                 FROM raw_spot_prices WHERE price_timestamp >= $1 AT TIME ZONE 'UTC' AND price_timestamp < $2 AT TIME ZONE 'UTC'
             """
 
@@ -165,7 +165,7 @@ class AsyncSpot(AbstractSpotStorage):
             await AsyncpgDatabaseManager.release_connection(connection)
 
     def get_regions(self, spot: bool):
-        return  self.__get_distinct_values(attribute="region", spot=spot)
+        return self.__get_distinct_values(attribute="region", spot=spot)
 
     def get_instance_types(self, spot: bool, region: Optional[str] = None):
         return self.__get_distinct_values(

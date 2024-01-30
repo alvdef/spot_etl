@@ -1,12 +1,13 @@
 from typing import Dict, List, Optional, Tuple, Union
 from abc import abstractmethod, ABC
 from logging import Logger
+
+from numpy import double
 from packages.empty_logger.empty_logger import EmptyLogger
 from datetime import datetime
 
 
 class AbstractSpotStorage(ABC):
-    @abstractmethod
     def __init__(self, logger=EmptyLogger()) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
@@ -17,7 +18,9 @@ class AbstractSpotStorage(ABC):
         pass
 
     @abstractmethod
-    def get_last_price(self) -> tuple:
+    def get_last_price(
+        self,
+    ) -> Tuple[int, str, str, str, str, double, datetime, datetime]:
         """Retrieves a price of the last batch of timestamps from the data storage.
 
         Returns:
@@ -42,7 +45,7 @@ class AbstractSpotStorage(ABC):
         spot_price: Optional[float] = None,
         price_timestamp: Optional[Tuple[datetime, datetime]] = None,
         retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
-    ) -> List[Tuple]:
+    ) -> List[Tuple[int, str, str, str, str, double, datetime, datetime]]:
         """Retrieves spot price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
         The data is returned as a list of tuples, where each tuple represents a row in the data storage.
 
@@ -75,7 +78,7 @@ class AbstractSpotStorage(ABC):
         instance_type: Optional[str] = None,
         product_description: Optional[str] = None,
         spot_price: Optional[float] = None,
-    ) -> List[Tuple]:
+    ) -> List[Tuple[int, str, str, str, double]]:
         """Retrieves on-demand price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
         The data is returned as a list of tuples, where each tuple represents a row in the data storage.
 
@@ -96,7 +99,9 @@ class AbstractSpotStorage(ABC):
         pass
 
     @abstractmethod
-    def get_spot_price_curation(self, start: datetime) -> List:
+    def get_spot_price_curation(
+        self, start: datetime
+    ) -> List[Tuple[int, str, str, str, str, datetime]]:
         """Gets the prices that were retreived between start and start+1h. Those are the prices that will be curated.
 
         Parameters:

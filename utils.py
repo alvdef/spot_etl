@@ -1,4 +1,6 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
+from functools import total_ordering
 import logging
 import os
 from typing import Any, Dict
@@ -52,61 +54,60 @@ def get_file_basename(file_path: str) -> str:
     return ext
 
 
-# def _complete_data(storage: storage.Storage, timestamp: datetime, logger=empty_logger.EmptyLogger()) -> int:
-#     try:
-#         # necesito descartar los duplicados que pertenecen a previous_prices
-#         last_prices, previous_prices = storage.get_spot_price_curation(timestamp)
-
-#         last_prices_tuples = set((p[1:5]) for p in last_prices)
-#         filtered_previous = [price for price in previous_prices if (price[1:5] not in last_prices_tuples)]
-
-#         combined_prices = last_prices + filtered_previous
-#         combined_ids = [price[0] for price in combined_prices]
-
-#         num = storage.insert_curated_ids(combined_ids, timestamp)
-#         return num
-
-#     except Exception as e:
-#         logger.error(f"An error occurred in complete_data: {e}", exc_info=True)
-#         return False
-
-
 def complete_data(
     storage: AbstractSpotStorage,
     start_time: datetime,
     end_time: datetime,
     logger: logging.Logger = EmptyLogger(),
-) -> int:
+):
     try:
-        # Retrieve last_prices only once
-        # _, previous_prices = storage.get_spot_price_curation(start_time)
-        previous_prices = storage.get_spot_prices(
-            retrieval_timestamp=(start_time, start_time + timedelta(hours=1))
+        timestamps = [
+            timestamp.astimezone(pytz.utc)
+            for timestamp in date_range(start=start_time, end=end_time, freq="H")
+        ]
+        logger.info(f"Timestamps from {timestamps[0]} to {timestamps[-1]}. Total: {len(timestamps)}")
+
+        # 1. Obtenemos precios de la hora anterior
+        # 2. Los ordenamos por fecha
+        # 3. Obtenemos las combinaciones de precios. Una por combinacion (la de mayor fecha al estar ordenada la lista)
+        prev_all = storage.get_spot_prices(
+            retrieval_timestamp=(start_time - timedelta(hours=1), start_time)
         )
+        prev_all.sort(key=lambda x: x[6])
+        
+        prev_id_comb = {tuple(price[1:5]): price[0] for price in prev_all}
+        logger.info(f"Completer: Previous prices (total: {len(prev_all)} - combos: {len(prev_id_comb)})")
 
-        # Create a dictionary with the tuple of prices as the key and the id as the value
-        price_dict = {(p[1:5]): p[0] for p in previous_prices}
+        for timestamp in timestamps:
+            # 1. Obtenemos precios de la hora actual
+            # 2. Los ordenamos por fecha. El append se hace en orden de fecha
+            last_all = storage.get_spot_price_curation(timestamp)
+            last_all.sort(key=lambda x: x[5])
+            logger.info(f"Completer: S {timestamp} {len(last_all)} new prices - {len(prev_id_comb)} prev combos")
 
-        total_prices = 0
+            # Diccionario de listas de ids por combinacion de precios (ordenados por fecha). Nuevo para cada
+            # timestamp
+            last_id_comb = defaultdict(list)
+            for price in last_all:
+                last_id_comb[tuple(price[1:5])].append(price[0])
+            
+            num_combos_ret = len(last_id_comb.keys())
 
-        for timestamp in date_range(start=start_time, end=end_time, freq="H"):
-            timestamp = timestamp.astimezone(pytz.utc)
-            logger.info(f"Completing data for {timestamp}")
+            # Añadimos el id de las combinaciones de precios (claves) que no esten en last_id_comb. Solo un id.
+            last_id_comb.update({comb: [id] for comb, id in prev_id_comb.items() if comb not in last_id_comb})
+            
+            num_combos_tot = len(last_id_comb.keys())
+            num_tot_prices = sum([len(id) for id in last_id_comb.values()])       
 
-            # Retrieve previous_prices for each timestamp
-            last_prices = storage.get_spot_price_curation(timestamp)
+            combined_ids = [id for sublist in last_id_comb.values() for id in sublist]
+            num_insert = storage.insert_curated_ids(combined_ids, timestamp)
 
-            # Add prices from previous_prices to the dictionary, but only if they're not already in the dictionary
-            for price in last_prices:
-                price_dict[price[1:5]] = price[0]
+            logger.info(f"Completer: F {timestamp} - {num_combos_ret} combos retrieved - {num_combos_tot} combos total - {num_tot_prices} prices total - {num_insert} inserted\n")
+            
+            # Filtramos last_id_comb para quedarnos con la combinacion de mayor fecha (la ultima en la lista)
+            prev_id_comb = {comb: id[-1] for comb, id in last_id_comb.items()}
 
-            # The values of the dictionary are the combined ids
-            combined_ids = list(price_dict.values())
-
-            num = storage.insert_curated_ids(combined_ids, timestamp)
-            total_prices += num
-
-        return total_prices
+        return True
 
     except Exception as e:
         logger.error(f"An error occurred in complete_data: {e}", exc_info=True)
