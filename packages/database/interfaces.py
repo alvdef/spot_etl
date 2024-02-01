@@ -3,7 +3,7 @@ from abc import abstractmethod, ABC
 from logging import Logger
 
 from numpy import double
-from packages.empty_logger.empty_logger import EmptyLogger
+from packages.utils import EmptyLogger
 from datetime import datetime
 
 

@@ -11,7 +11,7 @@
 # from packages.data_collection import aws_data
 # from packages.data_storage import local, storage
 # from packages.database.sync import spot
-# from utils import get_logger
+# from packages.utils import get_logger
 
 
 # DECILE_PERCENTILES = range(10, 100, 10)

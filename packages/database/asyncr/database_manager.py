@@ -3,14 +3,14 @@ import os
 from dotenv import load_dotenv
 import asyncpg
 
-from utils import get_logger
-from packages.database.interfaces import AbstractDatabaseManager
+from ..interfaces import AbstractDatabaseManager
+from packages.utils import get_logger
 
 TIMEOUT_CLOSE = 2
 
 
 class AsyncpgDatabaseManager(AbstractDatabaseManager):
-    logger = get_logger(__name__)
+    logger = get_logger()
     _pool = None
 
     @classmethod

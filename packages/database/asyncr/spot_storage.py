@@ -3,13 +3,13 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from logging import Logger
 
-from packages.database.interfaces import AbstractSpotStorage
-from packages.database.asyncr.database_manager import AsyncpgDatabaseManager
-from packages.database.utils import build_price_query
-from packages.empty_logger.empty_logger import EmptyLogger
+from ..interfaces import AbstractSpotStorage
+from .database_manager import AsyncpgDatabaseManager
+from ..utils import build_price_query
+from packages.utils import EmptyLogger
 
 
-class AsyncSpot(AbstractSpotStorage):
+class AsyncSpotStorage(AbstractSpotStorage):
     def __init__(self, logger: Logger = EmptyLogger()) -> None:
         self.log = logger
 

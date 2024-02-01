@@ -8,11 +8,12 @@ from dotenv import load_dotenv
 import pytz
 
 from packages.data_collection import aws_data
-from packages.database.interfaces import AbstractSpotStorage
-from packages.database.sync.database_manager import Psycopg2DatabaseManager
-from packages.database.sync.spot_storage import SyncSpot
-from packages.empty_logger.empty_logger import EmptyLogger
-from utils import get_logger, complete_data
+from packages.database import (
+    AbstractSpotStorage,
+    Psycopg2DatabaseManager,
+    SyncSpotStorage,
+)
+from packages.utils import EmptyLogger, get_logger
 
 
 def infer_missing_spot_prices(
@@ -57,8 +58,8 @@ def region_retrieval_missing_spot(
     region: str, timestamp: datetime, logger: Logger = EmptyLogger()
 ) -> Tuple[str, List, List, Dict]:
     try:
-        storage = SyncSpot(logger)
-        ec2_reg = aws_data.AWSRegionClient(region, logger)
+        storage = SyncSpotStorage(logger)
+        ec2_reg = aws_data.AWSInfoRetriever(region, logger)
 
         records = storage.get_spot_prices(
             regions=[region],
@@ -78,7 +79,7 @@ def region_retrieval_missing_spot(
         logger.info(
             f"Fetching data for {len(missing_prices)} missing tuples for {region}"
         )
-        spot_prices = ec2_reg.get_missing_spot_prices(list(missing_prices), timestamp)
+        spot_prices = ec2_reg.get_spot_prices(list(missing_prices), timestamp)
 
         if spot_prices:
             logger.info(f"Got {len(spot_prices)} missing prices for {region}")
@@ -98,15 +99,15 @@ def region_retrieval_missing_spot(
         stats = {
             "region": region,
             "num_combinations": num_total,  # num posibles combinaciones de tuplas
-            "num_missing": len(missing_prices)
-            if missing_prices
-            else 0,  # num combinaciones que faltan en la bbdd
-            "num_retrieved": len(spot_prices)
-            if spot_prices
-            else 0,  # num precios recogidos de los missing_prices
-            "num_non_existent": len(non_existent)
-            if non_existent
-            else 0,  # num precios construidos, pero que no existen (no existe ese so para esa instancia, etc)
+            "num_missing": (
+                len(missing_prices) if missing_prices else 0
+            ),  # num combinaciones que faltan en la bbdd
+            "num_retrieved": (
+                len(spot_prices) if spot_prices else 0
+            ),  # num precios recogidos de los missing_prices
+            "num_non_existent": (
+                len(non_existent) if non_existent else 0
+            ),  # num precios construidos, pero que no existen (no existe ese so para esa instancia, etc)
         }
         logger.info(stats)
         return region, spot_prices, non_existent, stats
@@ -156,7 +157,7 @@ def main(
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
 
     if not storage:
-        storage = SyncSpot(logger)
+        storage = SyncSpotStorage(logger)
 
     try:
         Psycopg2DatabaseManager().initialize()
@@ -189,26 +190,30 @@ def main(
             for future in concurrent.futures.as_completed(futures):
                 region, spot_prices, non_existent, stats = future.result()
                 logger.info(f"Got spot and missing prices from {region}")
-                new_prices += storage.insert_spot_prices(region, spot_prices)
-                non_existent_prices += storage.insert_non_existent_prices(
-                    non_existent, True
-                )
-                storage.insert_non_existent_prices_log(
-                    task_id=task_id,
-                    region=region,
-                    stats=stats,
-                    start_time=start_time,
-                    spot=True,
-                )
+                logger.info(spot_prices)
+                logger.info(non_existent)
+                logger.info(stats)
+                logger.info("\n\n")
+                # new_prices += storage.insert_spot_prices(region, spot_prices)
+                # non_existent_prices += storage.insert_non_existent_prices(
+                #     non_existent, True
+                # )
+                # storage.insert_non_existent_prices_log(
+                #     task_id=task_id,
+                #     region=region,
+                #     stats=stats,
+                #     start_time=start_time,
+                #     spot=True,
+                # )
 
             logger.info(f"Retrieved {new_prices} missing prices ({start_time})")
-            total_prices = 0
-            if new_prices != 0:
-                total_prices = complete_data(storage, start_time, end_time, logger)
+            # total_prices = 0
+            # if new_prices != 0:
+            #     total_prices = complete_data(storage, start_time, end_time, logger)
 
             msg = (
                 f"For {len(regions)} regions, retrieved {new_prices} missing prices ({start_time}). "
-                f"Registered {non_existent_prices} non existent prices. Added retrieval timestamp to {total_prices} prices."
+                f"Registered {non_existent_prices} non existent prices. Added retrieval timestamp to {{total_prices}} prices."
             )
 
         logger.info(msg)
@@ -220,7 +225,7 @@ def main(
 
 
 if __name__ == "__main__":
-    logger = get_logger(__name__)
+    logger = get_logger()
     logger.info(f"Starting execution at {datetime.now()}")
 
     parser = argparse.ArgumentParser()
@@ -248,7 +253,7 @@ if __name__ == "__main__":
     # if args.local:
     #     storage = local.LocalStorage(args.local, logger)
     # else:
-    storage = SyncSpot(logger)
+    storage = SyncSpotStorage(logger)
 
     if not args.start and args.end:
         logger.error("Start time must be provided if end time is provided")
@@ -263,7 +268,7 @@ if __name__ == "__main__":
 
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
 
-    if not main("", start_time, end_time, args.ondemand, storage):
+    if not main("control", start_time, end_time, args.ondemand, storage):
         # main returned False -> something went wrong
         exit(1)
 

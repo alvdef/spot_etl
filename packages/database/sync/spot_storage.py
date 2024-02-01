@@ -6,14 +6,12 @@ from logging import Logger
 import psycopg2.pool
 import os
 
-from packages.database.interfaces import AbstractSpotStorage
-from packages.database.sync.database_manager import (
-    Psycopg2DatabaseManager as DatabaseManager,
-)
-from packages.empty_logger.empty_logger import EmptyLogger
+from ..interfaces import AbstractSpotStorage
+from .database_manager import Psycopg2DatabaseManager
+from packages.utils import EmptyLogger
 
 
-class SyncSpot(AbstractSpotStorage):
+class SyncSpotStorage(AbstractSpotStorage):
     def __init__(self, logger: Logger = EmptyLogger()) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
@@ -25,7 +23,7 @@ class SyncSpot(AbstractSpotStorage):
         self.sql_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sql")
 
     def get_last_price(self):
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -54,7 +52,7 @@ class SyncSpot(AbstractSpotStorage):
         limit: Optional[int] = None,
         offset: Optional[int] = None,
     ) -> List[Tuple]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -129,7 +127,7 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_on_demand_prices(
         self,
@@ -140,7 +138,7 @@ class SyncSpot(AbstractSpotStorage):
         limit: Optional[int] = None,
         offset: Optional[int] = None,
     ) -> List[Tuple]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -171,18 +169,18 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_spot_price_curation(self, start: datetime) -> list:
         # retieval es una hora menos que start (el ultimo retrieval que se hizo)
         # start y end son las horas para las que buscamos nuevos precios
         end = start + timedelta(hours=1)
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
             query_last_prices = (
-                f"SELECT id, region, av_zone, instance_type, product_description, price_timestamp" 
+                f"SELECT id, region, av_zone, instance_type, product_description, price_timestamp"
                 f" FROM raw_spot_prices WHERE price_timestamp >= '{start}' AT TIME ZONE 'UTC' AND price_timestamp < '{end}' AT TIME ZONE 'UTC'"
             )
 
@@ -197,10 +195,10 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_non_existent_prices(self, spot: bool, region: Optional[str] = None):
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -222,10 +220,10 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_regions(self, spot: Optional[bool] = None):
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -243,10 +241,10 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_region_av_zones(self, region: str) -> List[str]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -265,10 +263,10 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_all_av_zones(self) -> Dict[str, List[str]]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -291,10 +289,10 @@ class SyncSpot(AbstractSpotStorage):
             return {}
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_instance_types(self, spot: bool, region: Optional[str] = None) -> List[str]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -314,12 +312,12 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_product_descriptions(
         self, spot: bool, region: Optional[str] = None
     ) -> List[str]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -339,10 +337,10 @@ class SyncSpot(AbstractSpotStorage):
             return []
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_num_prices(self, spot: bool, region: Optional[str] = None) -> int:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -361,10 +359,10 @@ class SyncSpot(AbstractSpotStorage):
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_non_existent_prices(self, prices: List[Tuple], spot: bool) -> int:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -386,10 +384,10 @@ class SyncSpot(AbstractSpotStorage):
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_on_demand_prices(self, prices: List[Tuple]) -> int:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -409,10 +407,10 @@ class SyncSpot(AbstractSpotStorage):
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_curated_ids(self, ids: List[int], timestamp: datetime) -> int:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -432,20 +430,22 @@ class SyncSpot(AbstractSpotStorage):
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_curated_ids: {e}")
-            connection.rollback() if not connection.closed else self.log.error(
-                "Connection closed"
+            (
+                connection.rollback()
+                if not connection.closed
+                else self.log.error("Connection closed")
             )  # Rollback the current transaction
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_spot_prices(self, region: str, spot_array: List[Tuple]) -> int:
         if not spot_array:
             self.log.info(f'No spot prices to insert for region "{region}"')
             return 0
 
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -471,16 +471,18 @@ class SyncSpot(AbstractSpotStorage):
 
         except (psycopg2.Error, Exception) as e:
             self.log.error(f"Error in insert_spot_prices: {e}", exc_info=True)
-            connection.rollback() if not connection.closed else self.log.error(
-                "Connection closed"
+            (
+                connection.rollback()
+                if not connection.closed
+                else self.log.error("Connection closed")
             )  # Rollback the current transaction
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_price_stats(self, stats: List[Tuple]) -> int:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -500,10 +502,10 @@ class SyncSpot(AbstractSpotStorage):
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_price_frequency(self, stats: List[Tuple]) -> int:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -523,12 +525,12 @@ class SyncSpot(AbstractSpotStorage):
             return 0
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_retrieval_log(
         self, task_id: str, log: dict, start_time: datetime, end_time: datetime
     ) -> None:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -555,12 +557,12 @@ class SyncSpot(AbstractSpotStorage):
             connection.rollback()
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_non_existent_prices_log(
         self, task_id: str, region: str, stats: dict, start_time: datetime, spot: bool
     ) -> None:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -588,7 +590,7 @@ class SyncSpot(AbstractSpotStorage):
             connection.rollback()
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def attributes_one_region(self, region: str, spot: bool):
         overview = {
@@ -616,7 +618,7 @@ class SyncSpot(AbstractSpotStorage):
             futures = []
             with concurrent.futures.ThreadPoolExecutor() as exec:
                 for region in regions:
-                    pg = SyncSpot(self.log)
+                    pg = SyncSpotStorage(self.log)
                     futures.append(
                         exec.submit(pg.attributes_one_region, region, spot=spot)
                     )

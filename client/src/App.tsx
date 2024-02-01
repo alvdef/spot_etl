@@ -54,7 +54,7 @@ function App() {
 
 
   return (
-    <div className="App">
+    <div className="app">
       <Login />
       <Selectors 
         allRegions={allRegions} setAllRegions={setAllRegions}
@@ -65,11 +65,10 @@ function App() {
         productDescriptions={productDescriptions} setProductDescriptions={setProductDescriptions}
         startDate={startDate} setStartDate={setStartDate}
         endDate={endDate} setEndDate={setEndDate}
-      />
+      /> 
 
       <Chart chartData={chartData} />
 
-      <PriceDetails data={priceDetails} />
 
     </div>
   )

@@ -1,14 +1,94 @@
 from typing import Optional, Union
+from collections import defaultdict
+import pytz
 import argparse
 import os
+import logging
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-import pytz
+from pandas import date_range
 
-from packages.database.interfaces import AbstractSpotStorage
-from packages.database.sync.database_manager import Psycopg2DatabaseManager
-from packages.database.sync.spot_storage import SyncSpot
-from utils import get_logger, complete_data
+
+from packages.database import (
+    AbstractSpotStorage,
+    Psycopg2DatabaseManager,
+    SyncSpotStorage,
+)
+from packages.utils import get_logger, EmptyLogger
+
+
+def complete_data(
+    storage: AbstractSpotStorage,
+    start_time: datetime,
+    end_time: datetime,
+    logger: logging.Logger = EmptyLogger(),
+):
+    try:
+        timestamps = [
+            timestamp.astimezone(pytz.utc)
+            for timestamp in date_range(start=start_time, end=end_time, freq="H")
+        ]
+        logger.info(
+            f"Timestamps from {timestamps[0]} to {timestamps[-1]}. Total: {len(timestamps)}"
+        )
+
+        # 1. Obtenemos precios de la hora anterior
+        # 2. Los ordenamos por fecha
+        # 3. Obtenemos las combinaciones de precios. Una por combinacion (la de mayor fecha al estar ordenada la lista)
+        prev_all = storage.get_spot_prices(
+            retrieval_timestamp=(start_time - timedelta(hours=1), start_time)
+        )
+        prev_all.sort(key=lambda x: x[6])
+
+        prev_id_comb = {tuple(price[1:5]): price[0] for price in prev_all}
+        logger.info(
+            f"Completer: Previous prices (total: {len(prev_all)} - combos: {len(prev_id_comb)})"
+        )
+
+        for timestamp in timestamps:
+            # 1. Obtenemos precios de la hora actual
+            # 2. Los ordenamos por fecha. El append se hace en orden de fecha
+            last_all = storage.get_spot_price_curation(timestamp)
+            last_all.sort(key=lambda x: x[5])
+            logger.info(
+                f"Completer: S {timestamp} {len(last_all)} new prices - {len(prev_id_comb)} prev combos"
+            )
+
+            # Diccionario de listas de ids por combinacion de precios (ordenados por fecha). Nuevo para cada
+            # timestamp
+            last_id_comb = defaultdict(list)
+            for price in last_all:
+                last_id_comb[tuple(price[1:5])].append(price[0])
+
+            num_combos_ret = len(last_id_comb.keys())
+
+            # Añadimos el id de las combinaciones de precios (claves) que no esten en last_id_comb. Solo un id.
+            last_id_comb.update(
+                {
+                    comb: [id]
+                    for comb, id in prev_id_comb.items()
+                    if comb not in last_id_comb
+                }
+            )
+
+            num_combos_tot = len(last_id_comb.keys())
+            num_tot_prices = sum([len(id) for id in last_id_comb.values()])
+
+            combined_ids = [id for sublist in last_id_comb.values() for id in sublist]
+            num_insert = storage.insert_curated_ids(combined_ids, timestamp)
+
+            logger.info(
+                f"Completer: F {timestamp} - {num_combos_ret} combos retrieved - {num_combos_tot} combos total - {num_tot_prices} prices total - {num_insert} inserted\n"
+            )
+
+            # Filtramos last_id_comb para quedarnos con la combinacion de mayor fecha (la ultima en la lista)
+            prev_id_comb = {comb: id[-1] for comb, id in last_id_comb.items()}
+
+        return True
+
+    except Exception as e:
+        logger.error(f"An error occurred in complete_data: {e}", exc_info=True)
+        return False
 
 
 def main(
@@ -23,7 +103,7 @@ def main(
     Parameters:
     - start_time (datetime or bool): Start time of the time range to retrieve spot prices from. If False, defaults to one hour ago.
     - end_time (datetime or bool): End time of the time range to retrieve spot prices from. If False, defaults to now.
-    - storage (Storage): Storage object to store the retrieved spot prices. If None, defaults to a SyncSpot object.
+    - storage (Storage): Storage object to store the retrieved spot prices. If None, defaults to a SyncSpotStorage object.
 
     Returns:
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
@@ -50,7 +130,7 @@ def main(
     try:
         Psycopg2DatabaseManager.initialize()
         if not storage:
-            storage = SyncSpot(logger=logger)
+            storage = SyncSpotStorage(logger=logger)
 
         load_dotenv()
         tz = pytz.timezone(str(os.getenv("TIMEZONE")))
@@ -70,7 +150,7 @@ def main(
 
 
 if __name__ == "__main__":
-    logger = get_logger(__name__)
+    logger = get_logger()
     logger.info(f"Starting execution at {datetime.now()}")
 
     parser = argparse.ArgumentParser()

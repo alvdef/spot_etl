@@ -4,7 +4,7 @@ import "ag-grid-community/styles/ag-theme-quartz.css"; // Theme
 
 import { PriceDetails } from '../utils/types';
 
-const PriceDetails = ({ priceDetails }: { priceDetails: PriceDetails | null }) => {
+const PriceDetails = ({ priceDetails }: { priceDetails: PriceDetails }) => {
 
   const colDefs = [
     { field: 'region', headerName: 'Region' },
@@ -15,9 +15,8 @@ const PriceDetails = ({ priceDetails }: { priceDetails: PriceDetails | null }) =
     { field: 'avg', headerName: 'Avg' },
     { field: 'std', headerName: 'Std' },
   ];
-
+  console.log(priceDetails);
   return (
-    // Container
     <div className="ag-theme-quartz" style={{ height: 500 }}>
       <AgGridReact rowData={priceDetails} columnDefs={colDefs} />
     </div>

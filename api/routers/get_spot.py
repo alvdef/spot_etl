@@ -2,7 +2,7 @@ from typing import Dict, List, Union
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 
-from packages.database.asyncr.spot_storage import AsyncSpot
+from packages.database import AsyncSpotStorage
 
 from api import logger
 from api.dependencies import data_role
@@ -41,7 +41,7 @@ async def get_spot_prices(
     price_timestamp = (price_start, price_end)
     retrieval_timestamp = (retrieval_start, retrieval_end)
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         prices = await storage.get_spot_prices(
             ids=ids,
             regions=regions,
@@ -86,7 +86,7 @@ async def get_spot_prices(
 @router.get("/lastretrieval", response_model=SpotPriceResponse)
 async def get_lastretrieval():
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         price = await storage.get_last_price()
 
         if not price:
@@ -112,7 +112,7 @@ async def get_lastretrieval():
 @router.get("/availabilityzone", response_model=Dict[str, List[str]])
 async def get_availabilityzone() -> Dict[str, List[str]]:
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         spot_azs = await storage.get_all_av_zones()
 
         return spot_azs
@@ -130,7 +130,7 @@ async def get_attributes(
     )
 ):
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         if not extended:
             response = await storage.attributes_general(spot=True)
         else:
@@ -146,7 +146,7 @@ async def get_attributes(
 @router.get("/overview")
 async def overview():
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         res = await storage.overview(spot=True)
         return res
 

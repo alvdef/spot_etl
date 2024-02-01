@@ -3,8 +3,7 @@ import logging
 import os
 from api.auth.jwt import create_token_response
 
-from packages.database.asyncr.database_manager import AsyncpgDatabaseManager
-from packages.database.asyncr.app_storage import AsyncAppStorage
+from packages.database import AsyncpgDatabaseManager, AsyncAppStorage
 
 
 async def main():

@@ -2,7 +2,7 @@ from typing import List
 from fastapi import APIRouter, Depends, Query
 from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 
-from packages.database.asyncr.spot_storage import AsyncSpot
+from packages.database import AsyncSpotStorage
 
 from api import logger
 from api.dependencies import data_role
@@ -27,7 +27,7 @@ async def get_on_demand_prices(
     on_demand_prices: List[float] = Query(None, description="List of spot prices"),
 ) -> List[OnDemandPriceResponse]:
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         prices = await storage.get_on_demand_prices(
             regions=regions,
             instance_types=instance_types,
@@ -57,7 +57,7 @@ async def get_on_demand_prices(
 @router.get("/regions", response_model=List[str])
 async def get_regions() -> List[str]:
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         od_regions = await storage.get_regions(spot=False)
 
         return od_regions
@@ -70,7 +70,7 @@ async def get_regions() -> List[str]:
 @router.get("/info")
 async def get_attributes():
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         response = await storage.attributes_all_regions(spot=False)
 
         return response
@@ -83,7 +83,7 @@ async def get_attributes():
 @router.get("/overview")
 async def overview():
     try:
-        storage = AsyncSpot(logger)
+        storage = AsyncSpotStorage(logger)
         res = await storage.overview(spot=False)
         return res
 

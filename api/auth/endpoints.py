@@ -4,7 +4,7 @@ from jwt import ExpiredSignatureError
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuthError
 
-from packages.database.asyncr.app_storage import AsyncAppStorage as AppStorage
+from packages.database import AsyncAppStorage
 
 from api import logger
 from api.exceptions import (
@@ -56,7 +56,7 @@ async def validate(request: Request, state: str):
         user_email = token["userinfo"]["email"]
 
     try:
-        storage = AppStorage(logger=logger)
+        storage = AsyncAppStorage(logger=logger)
         user = await storage.get_user(user_email)
         if user is None or user is False:
             logger.error("User not found")
@@ -93,7 +93,7 @@ async def refresh(request: Request):
         raise CREDENTIALS_EXCEPTION
 
     try:
-        storage = AppStorage(logger=logger)
+        storage = AsyncAppStorage(logger=logger)
         user = await storage.get_user_by_id(user_id)
         if user is None or user is False:
             raise NON_VALID_USER_EXCEPTION

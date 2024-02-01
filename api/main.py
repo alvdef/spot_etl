@@ -2,25 +2,26 @@ from typing import List
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
+from mangum import Mangum
 
-from packages.database.asyncr.database_manager import (
-    AsyncpgDatabaseManager as DatabaseManager,
-)
+from packages.database import AsyncpgDatabaseManager
 
 from api.routers import get_spot, get_ondemand, task, get_aws
 from api.dependencies import data_role
-from api import service_start, task_manager
+from api import service_start
 from api.auth.endpoints import auth_app
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await DatabaseManager.initialize()
+    await AsyncpgDatabaseManager.initialize()
     yield
-    await DatabaseManager.close()
+    await AsyncpgDatabaseManager.close()
 
 
 app = FastAPI(lifespan=lifespan)
+handler = Mangum(app)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Allows all origins
@@ -47,5 +48,4 @@ async def hello_world():
 async def status(roles: List[str] = Depends(data_role)):
     return {
         "serviceRunningSince": service_start,
-        "tasksStatus": task_manager.task_status_summary(),
     }

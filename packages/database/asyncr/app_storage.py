@@ -1,7 +1,6 @@
 from typing import Dict, List, Optional, Tuple
-from packages.empty_logger.empty_logger import EmptyLogger
-from packages.database.asyncr.database_manager import AsyncpgDatabaseManager
-from packages.database.interfaces import AbstractAppStorage
+from packages.utils import EmptyLogger
+from packages.database import AsyncpgDatabaseManager, AbstractAppStorage
 
 
 class AsyncAppStorage(AbstractAppStorage):
@@ -9,17 +8,28 @@ class AsyncAppStorage(AbstractAppStorage):
         self.log = logger
 
     ########################### TASK ###########################
-    async def new_task(self, user_id: str, task: str, ip: str) -> Optional[str]:
+    async def new_task(
+        self, user_id: str, task: str, ip: str, task_id: Optional[str] = None
+    ) -> Optional[str]:
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():
-                query = """
-                    INSERT INTO task_logs (user_id, task_type, task_status, ip, exec_start) 
-                    VALUES ($1, $2::task_type, 'running'::task_status, $3, NOW() AT TIME ZONE 'UTC') RETURNING id;
-                """
+                if task_id:
+                    query = """
+                        INSERT INTO task_logs (id, user_id, task_type, task_status, ip, exec_start) 
+                        VALUES ($4, $1, $2::task_type, 'running'::task_status, $3, NOW() AT TIME ZONE 'UTC') RETURNING id;
+                    """
+                    task_id_ret = await connection.fetchval(query, user_id, task, ip)
+                else:
+                    query = """
+                        INSERT INTO task_logs (id, user_id, task_type, task_status, ip, exec_start) 
+                        VALUES ($1, $2, $3::task_type, 'running'::task_status, $4, NOW() AT TIME ZONE 'UTC') RETURNING id;
+                    """
+                    task_id_ret = await connection.fetchval(
+                        query, task_id, user_id, task, ip
+                    )
 
-                task_id = await connection.fetchval(query, user_id, task, ip)
-                return task_id
+                return task_id_ret
 
         except Exception as e:
             self.log.error(f"Error in new_task: {e}")

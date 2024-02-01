@@ -1,11 +1,9 @@
 from typing import List, Optional, Tuple
 import psycopg2.pool
 
-from packages.empty_logger.empty_logger import EmptyLogger
-from packages.database.sync.database_manager import (
-    Psycopg2DatabaseManager as DatabaseManager,
-)
-from packages.database.interfaces import AbstractAppStorage
+from packages.utils import EmptyLogger
+from .database_manager import Psycopg2DatabaseManager
+from ..interfaces import AbstractAppStorage
 
 
 class SyncAppStorage(AbstractAppStorage):
@@ -20,7 +18,7 @@ class SyncAppStorage(AbstractAppStorage):
 
     ########################### TASK ###########################
     def new_task(self, user_id: str, task: str, ip: str) -> Optional[str]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -40,10 +38,10 @@ class SyncAppStorage(AbstractAppStorage):
             self.log.error(f"Error in new_task: {e}")
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_task_status(self, user_id: str, task_id: str) -> Optional[Tuple]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -62,10 +60,10 @@ class SyncAppStorage(AbstractAppStorage):
             self.log.error(f"Error in get_task: {e}")
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def update_task_status(self, user_id: str, task_id: str, status: str) -> None:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -83,14 +81,14 @@ class SyncAppStorage(AbstractAppStorage):
             connection.rollback()
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     ########################### USER ###########################
     def create_user(
         self, email: str, roles: Optional[List[str]] = None
     ) -> Optional[Tuple]:
         roles = ["data"] if roles is None else roles
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -107,10 +105,10 @@ class SyncAppStorage(AbstractAppStorage):
             connection.rollback()
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def update_user(self, email: str, roles: List[str]) -> Optional[Tuple]:
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -127,10 +125,10 @@ class SyncAppStorage(AbstractAppStorage):
             connection.rollback()
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_user(self, email: str):
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
         try:
             query = f"SELECT * FROM users WHERE email='{email}'"
@@ -157,10 +155,10 @@ class SyncAppStorage(AbstractAppStorage):
             self.log.error(f"Error in get_user: {e}")
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_user_by_id(self, id: str):
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -189,10 +187,10 @@ class SyncAppStorage(AbstractAppStorage):
             self.log.error(f"Error in get_user: {e}")
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
     def get_role(self, email: str):
-        connection = DatabaseManager.get_connection()
+        connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
@@ -208,7 +206,7 @@ class SyncAppStorage(AbstractAppStorage):
             self.log.error(f"Error in get_role: {e}")
         finally:
             cursor.close()
-            DatabaseManager.release_connection(connection)
+            Psycopg2DatabaseManager.release_connection(connection)
 
 
 def parse_pg_array(array_str):

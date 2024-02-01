@@ -1,14 +1,11 @@
 import asyncio
 
-from packages.database.asyncr.database_manager import (
-    AsyncpgDatabaseManager as DatabaseManager,
-)
-from packages.database.asyncr.app_storage import AsyncAppStorage as AppStorage
+from packages.database import AsyncpgDatabaseManager, AsyncAppStorage
 
 
 async def main():
-    await DatabaseManager.initialize()
-    pg = AppStorage()
+    await AsyncpgDatabaseManager.initialize()
+    pg = AsyncAppStorage()
 
     user = await pg.create_user("alvaro.defrancisco03@gmail.com", ["data", "task"])
     print(user)

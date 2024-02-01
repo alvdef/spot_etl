@@ -59,12 +59,7 @@ def __create_jwt_token(*, data: dict, expires_delta: Optional[timedelta] = None)
     else:
         expire = datetime.utcnow() + timedelta(minutes=15)
 
-    to_encode.update(
-        {
-            "exp": expire,
-            "iat": datetime.utcnow(),
-        }
-    )
+    to_encode.update({"exp": expire, "iat": datetime.utcnow()})
     encoded_jwt = jwt.encode(to_encode, API_SECRET_KEY, algorithm=API_ALGORITHM)
     return encoded_jwt
 
@@ -73,7 +68,5 @@ def create_token_response(user: dict) -> UserToken:
     access_token = create_access_token(user["id"], user["roles"])
     refresh_token = create_refresh_token(user["id"])
     return UserToken(
-        token_type="bearer",
-        access_token=access_token,
-        refresh_token=refresh_token,
+        token_type="bearer", access_token=access_token, refresh_token=refresh_token
     )

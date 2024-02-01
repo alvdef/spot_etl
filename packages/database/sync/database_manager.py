@@ -2,13 +2,13 @@ import os
 import psycopg2.pool
 from dotenv import load_dotenv
 
-from utils import get_logger
-from packages.database.interfaces import AbstractDatabaseManager
+from packages.utils import get_logger
+from ..interfaces import AbstractDatabaseManager
 
 
 class Psycopg2DatabaseManager(AbstractDatabaseManager):
     _pool = None
-    logger = get_logger(__name__)
+    logger = get_logger()
 
     @classmethod
     def initialize(cls):
