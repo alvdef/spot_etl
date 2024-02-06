@@ -1,6 +1,6 @@
 from typing import Dict, List, Optional, Tuple
-from packages.utils import EmptyLogger
-from packages.database import AsyncpgDatabaseManager, AbstractAppStorage
+from log import EmptyLogger
+from database import AsyncpgDatabaseManager, AbstractAppStorage
 
 
 class AsyncAppStorage(AbstractAppStorage):

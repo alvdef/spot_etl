@@ -1,7 +1,7 @@
 import os
 from typing import Dict, Tuple
-import wget
 import subprocess
+import urllib.request
 
 
 def format_tuple(price: Dict) -> Tuple[str, str, str, str, float, str]:
@@ -27,6 +27,8 @@ def format_tuple(price: Dict) -> Tuple[str, str, str, str, float, str]:
 
 
 def download_file(url, temp_dir):
-    path = wget.download(url, out=os.path.join(temp_dir, f"{url.split('/')[-2]}.csv"))
+    filename = f"{url.split('/')[-2]}.csv"
+    path = os.path.join(temp_dir, filename)
+    urllib.request.urlretrieve(url, path)
     subprocess.run(f"sed -i '1,5d' {path}", shell=True)
     return path

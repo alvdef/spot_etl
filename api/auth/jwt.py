@@ -5,7 +5,7 @@ import os
 import jwt
 from datetime import datetime, timedelta
 
-from api.models.auth import UserToken
+from models.auth import UserToken
 
 
 # config

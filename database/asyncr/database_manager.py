@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 import asyncpg
 
 from ..interfaces import AbstractDatabaseManager
-from packages.utils import get_logger
+from log import get_logger
 
 TIMEOUT_CLOSE = 2
 
@@ -35,6 +35,9 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
             await cls.setup_model()
             cls.logger.info(f"DatabaseManager initialized. {cls._pool}")
 
+        except ConnectionRefusedError as e:
+            cls.logger.error(f"Connection refused.")
+            raise e
         except Exception as e:
             cls.logger.error(f"Error initializing async database: {e}")
             raise e

@@ -11,6 +11,7 @@ venv
 .env
 .vscode
 Dockerfile
+test.py
 
 # Logs
 logs
@@ -39,5 +40,6 @@ dist-ssr
 *.sw?
 *.zip
 
-python
-eviction
+# environment
+local
+lambda_uploads

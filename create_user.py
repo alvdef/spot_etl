@@ -1,6 +1,6 @@
 import asyncio
 
-from packages.database import AsyncpgDatabaseManager, AsyncAppStorage
+from database import AsyncpgDatabaseManager, AsyncAppStorage
 
 
 async def main():

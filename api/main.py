@@ -1,19 +1,28 @@
-from typing import List
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from datetime import datetime
+from typing import List
+from dotenv import load_dotenv
 from contextlib import asynccontextmanager
 from mangum import Mangum
 
-from packages.database import AsyncpgDatabaseManager
+from database import AsyncpgDatabaseManager
+from api_tasks import LambdaTaskManager
+from log import get_logger
 
-from api.routers import get_spot, get_ondemand, task, get_aws
-from api.dependencies import data_role
-from api import service_start
-from api.auth.endpoints import auth_app
+from routers import get_spot, get_ondemand, task, get_aws
+from core.dependencies import data_role
+from auth.endpoints import auth_app
 
+service_start = None
+task_manager = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logger = get_logger()
+    task_manager = LambdaTaskManager(logger)
+    service_start = datetime.utcnow()
+    load_dotenv()
     await AsyncpgDatabaseManager.initialize()
     yield
     await AsyncpgDatabaseManager.close()
@@ -46,6 +55,4 @@ async def hello_world():
 
 @app.get("/status")
 async def status(roles: List[str] = Depends(data_role)):
-    return {
-        "serviceRunningSince": service_start,
-    }
+    return {"serviceRunningSince": service_start}  # noqa: defined in lifespan

@@ -3,14 +3,16 @@ from fastapi import Depends
 from fastapi.security import OAuth2AuthorizationCodeBearer
 from jwt import ExpiredSignatureError, InvalidTokenError
 
-from api import logger
-from api.exceptions import (
+from log import get_logger
+
+from core.exceptions import (
     BAD_REQUEST_EXCEPTION,
     EXPIRED_TOKEN_EXCEPTION,
     ROLE_EXCEPTION,
 )
-from api.auth.jwt import decode_token
+from auth.jwt import decode_token
 
+logger = get_logger()
 oauth2_scheme = OAuth2AuthorizationCodeBearer(
     authorizationUrl="https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl="/auth/validate",

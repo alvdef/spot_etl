@@ -2,7 +2,7 @@ import os
 import psycopg2.pool
 from dotenv import load_dotenv
 
-from packages.utils import get_logger
+from log import get_logger
 from ..interfaces import AbstractDatabaseManager
 
 

@@ -2,7 +2,7 @@ from typing import Optional
 import concurrent.futures
 from logging import Logger
 
-from packages.utils import EmptyLogger
+from log import EmptyLogger
 
 
 def get_task_manager(logger: Optional[Logger] = None) -> "TaskManager":

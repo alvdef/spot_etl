@@ -2,14 +2,15 @@ from typing import Dict, List, Union
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 
-from packages.database import AsyncSpotStorage
+from database import AsyncSpotStorage
+from log import get_logger
 
-from api import logger
-from api.dependencies import data_role
-from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
-from api.models.info import SpotPriceResponse
-from api.utils import format_data_for_graphing
+from core.dependencies import data_role
+from core.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
+from core.utils import format_data_for_graphing
+from models.info import SpotPriceResponse
 
+logger = get_logger()
 router = APIRouter(
     prefix="/spot",
     tags=["prices"],

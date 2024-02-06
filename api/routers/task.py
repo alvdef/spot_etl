@@ -1,12 +1,14 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request
 
-from packages.database import AsyncAppStorage
+from database import AsyncAppStorage
+from log import get_logger
 
-from api import task_manager, logger
-from api.utils import handle_dates
-from api.dependencies import get_user_id, task_role
+from core.utils import handle_dates
+from core.dependencies import get_user_id, task_role
+from api import task_manager
 
+logger = get_logger()
 router = APIRouter(
     prefix="/task",
     tags=["retrieval, control, analytics"],
@@ -28,7 +30,9 @@ async def start_task(
     start_time, end_time = handle_dates(start, end)
 
     try:
-        func_id = task_manager.submit_task("retrieval", start_time, end_time, on_demand)
+        func_id = task_manager.submit_task(
+            "retrieval", start_time, end_time, on_demand
+        )  # noqa: defined in lifespan
 
         storage = AsyncAppStorage(logger)
         task_id = await storage.new_task(user_id, task, ip, func_id)

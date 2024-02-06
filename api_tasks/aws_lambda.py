@@ -4,7 +4,7 @@ from typing import Optional
 from logging import Logger
 import boto3
 
-from packages.utils import EmptyLogger
+from log import EmptyLogger
 
 
 def get_task_manager(logger: Optional[Logger] = None) -> "LambdaTaskManager":

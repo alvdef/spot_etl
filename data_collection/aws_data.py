@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 from .utils import download_file, format_tuple
 
-from packages.utils import EmptyLogger
+from log import EmptyLogger
 
 cpu_count = os.cpu_count()
 NUM_PROCESSES = None if cpu_count is None else max(cpu_count - 1, 1)
@@ -442,3 +442,4 @@ class AWSInfoRetriever:
 
         logger.info("Finished downloading")
         return file_paths
+

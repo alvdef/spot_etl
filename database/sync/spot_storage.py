@@ -8,7 +8,7 @@ import os
 
 from ..interfaces import AbstractSpotStorage
 from .database_manager import Psycopg2DatabaseManager
-from packages.utils import EmptyLogger
+from log import EmptyLogger
 
 
 class SyncSpotStorage(AbstractSpotStorage):

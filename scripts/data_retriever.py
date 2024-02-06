@@ -8,13 +8,9 @@ from dotenv import load_dotenv
 from pandas import date_range
 import pytz
 
-from packages.data_collection import AWSInfoRetriever
-from packages.database import (
-    AbstractSpotStorage,
-    Psycopg2DatabaseManager,
-    SyncSpotStorage,
-)
-from packages.utils import EmptyLogger, get_logger
+from data_collection import AWSInfoRetriever
+from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
+from log import EmptyLogger, get_logger
 
 
 def retrieval_on_demand(storage, regions: list, logger):

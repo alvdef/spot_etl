@@ -6,7 +6,7 @@ from logging import Logger
 from ..interfaces import AbstractSpotStorage
 from .database_manager import AsyncpgDatabaseManager
 from ..utils import build_price_query
-from packages.utils import EmptyLogger
+from log import EmptyLogger
 
 
 class AsyncSpotStorage(AbstractSpotStorage):

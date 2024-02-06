@@ -1,13 +1,14 @@
 from typing import List
 from fastapi import APIRouter, Depends, Query
-from api.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 
-from packages.database import AsyncSpotStorage
+from database import AsyncSpotStorage
+from log import get_logger
 
-from api import logger
-from api.dependencies import data_role
-from api.models.info import OnDemandPriceResponse
+from core.dependencies import data_role
+from models.info import OnDemandPriceResponse
+from core.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 
+logger = get_logger()
 router = APIRouter(
     prefix="/ondemand",
     tags=["prices"],

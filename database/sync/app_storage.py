@@ -1,7 +1,7 @@
 from typing import List, Optional, Tuple
 import psycopg2.pool
 
-from packages.utils import EmptyLogger
+from log import EmptyLogger
 from .database_manager import Psycopg2DatabaseManager
 from ..interfaces import AbstractAppStorage
 

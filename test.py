@@ -1,5 +1,5 @@
 import asyncio
-from packages.data_collection import AWSInfoRetriever
+from data_collection import AWSInfoRetriever
 
 
 async def main():

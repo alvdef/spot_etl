@@ -4,19 +4,20 @@ from jwt import ExpiredSignatureError
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuthError
 
-from packages.database import AsyncAppStorage
+from database import AsyncAppStorage
+from log import get_logger
 
-from api import logger
-from api.exceptions import (
+from core.exceptions import (
     DATABASE_EXCEPTION,
     EXPIRED_TOKEN_EXCEPTION,
     NON_VALID_USER_EXCEPTION,
     CREDENTIALS_EXCEPTION,
 )
-from api.models.auth import UserToken
-from api.auth.jwt import create_token_response, decode_token, read_payload
-from api.auth.config import oauth
+from models.auth import UserToken
+from auth.jwt import create_token_response, decode_token, read_payload
+from auth.config import oauth
 
+logger = get_logger()
 auth_app = FastAPI()
 
 

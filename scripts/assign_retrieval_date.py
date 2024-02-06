@@ -9,12 +9,8 @@ from dotenv import load_dotenv
 from pandas import date_range
 
 
-from packages.database import (
-    AbstractSpotStorage,
-    Psycopg2DatabaseManager,
-    SyncSpotStorage,
-)
-from packages.utils import get_logger, EmptyLogger
+from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
+from log import get_logger, EmptyLogger
 
 
 def complete_data(
