@@ -12,35 +12,36 @@ TIMEOUT_CLOSE = 2
 class AsyncpgDatabaseManager(AbstractDatabaseManager):
     logger = get_logger()
     _pool = None
+    _pooled = None
 
     @classmethod
-    async def initialize(cls):
+    async def initialize(cls, pool=True):
+        cls._pooled = pool
         try:
             load_dotenv()
-            host = str(os.getenv("DB_HOST"))
-            user = str(os.getenv("DB_USER"))
-            password = str(os.getenv("DB_PASSWORD"))
-            dbname = str(os.getenv("DB_NAME"))
-            port = str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432
-
-            db_params = {
-                "host": host,
-                "user": user,
-                "password": password,
-                "database": dbname,
-                "port": port,
+            cls._db_params = {
+                "host": str(os.getenv("DB_HOST")),
+                "user": str(os.getenv("DB_USER")),
+                "password": str(os.getenv("DB_PASSWORD")),
+                "database": str(os.getenv("DB_NAME")),
+                "port": str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432,
             }
-
-            cls._pool = await asyncpg.create_pool(**db_params, min_size=2, max_size=6)
-            await cls.setup_model()
-            cls.logger.info(f"DatabaseManager initialized. {cls._pool}")
-
-        except ConnectionRefusedError as e:
-            cls.logger.error(f"Connection refused.")
-            raise e
         except Exception as e:
-            cls.logger.error(f"Error initializing async database: {e}")
+            cls.logger.error(f"Error loading environment variables: {e}")
             raise e
+
+        if pool:
+            try:
+                cls._pool = await asyncpg.create_pool(**cls._db_params, min_size=2, max_size=6)
+                cls.logger.info(f"DatabaseManager initialized. {cls._pool}")
+
+            except ConnectionRefusedError as e:
+                cls.logger.error(f"Connection refused.")
+                raise e
+            except Exception as e:
+                cls.logger.error(f"Error creating pool: {e}")
+                raise e
+        # await cls.setup_model()
 
     @classmethod
     async def setup_model(cls):
@@ -65,27 +66,38 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
 
     @classmethod
     async def get_connection(cls) -> asyncpg.connection.Connection:
-        cls.logger.info(f"Getting connection from pool: {cls._pool}")
-        if not isinstance(cls._pool, asyncpg.pool.Pool):
-            raise Exception("DatabaseManager not initialized.")
-        return await cls._pool.acquire()
+        if cls._pooled:
+            cls.logger.info(f"Getting connection from pool: {cls._pool}")
+            if not isinstance(cls._pool, asyncpg.pool.Pool):
+                raise Exception("DatabaseManager not initialized.")
+            conn = await cls._pool.acquire()
+        else:
+            cls.logger.info(f"Getting connection: {cls._db_params}")
+            conn = await asyncpg.connect(**cls._db_params)
+        return conn
 
     @classmethod
     async def release_connection(cls, connection: asyncpg.connection.Connection):
-        cls.logger.info(f"Releasing connection: {connection}")
-        if not isinstance(cls._pool, asyncpg.pool.Pool):
-            raise Exception("DatabaseManager not initialized.")
-        await cls._pool.release(connection)
+        if cls._pooled:
+            cls.logger.info(f"Releasing connection: {connection}")
+            if not isinstance(cls._pool, asyncpg.pool.Pool):
+                raise Exception("DatabaseManager not initialized.")
+            await cls._pool.release(connection)
+        
+        else:
+            cls.logger.info(f"Closing connection: {connection}")
+            await connection.close()                    
 
     @classmethod
     async def close(cls):
-        if not isinstance(cls._pool, asyncpg.pool.Pool):
-            raise Exception("DatabaseManager not initialized.")
-        try:
-            await asyncio.wait_for(cls._pool.close(), TIMEOUT_CLOSE)
-            cls.logger.info(f"DatabaseManager closed.")
-        except asyncio.TimeoutError:
-            cls.logger.error(f"Timeout closing DatabaseManager.")
+        if cls._pooled:        
+            if not isinstance(cls._pool, asyncpg.pool.Pool):
+                raise Exception("DatabaseManager not initialized.")
+            try:
+                await asyncio.wait_for(cls._pool.close(), TIMEOUT_CLOSE)
+                cls.logger.info(f"DatabaseManager closed.")
+            except asyncio.TimeoutError:
+                cls.logger.error(f"Timeout closing DatabaseManager.")
 
     @staticmethod
     async def read_sql_file(file_path) -> str:

@@ -42,6 +42,7 @@ class LambdaTaskManager:
                 Payload=json.dumps(payload),
             )
             request_id = response["ResponseMetadata"]["RequestId"]
+            self.log.info(f"Task submitted - {response['ResponseMetadata']}")
             return request_id
 
         except Exception as e:

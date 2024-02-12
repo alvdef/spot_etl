@@ -6,7 +6,7 @@ from log import get_logger
 
 from core.utils import handle_dates
 from core.dependencies import get_user_id, task_role
-from api import task_manager
+from api_tasks import LambdaTaskManager
 
 logger = get_logger()
 router = APIRouter(
@@ -30,9 +30,10 @@ async def start_task(
     start_time, end_time = handle_dates(start, end)
 
     try:
+        task_manager = LambdaTaskManager(logger=logger)
         func_id = task_manager.submit_task(
             "retrieval", start_time, end_time, on_demand
-        )  # noqa: defined in lifespan
+        )
 
         storage = AsyncAppStorage(logger)
         task_id = await storage.new_task(user_id, task, ip, func_id)
