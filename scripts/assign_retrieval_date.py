@@ -10,7 +10,7 @@ from pandas import date_range
 
 
 from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
-from log import get_logger, EmptyLogger
+from log import get_logger_nm, EmptyLogger
 
 
 def complete_data(
@@ -22,10 +22,10 @@ def complete_data(
     try:
         timestamps = [
             timestamp.astimezone(pytz.utc)
-            for timestamp in date_range(start=start_time, end=end_time, freq="H")
+            for timestamp in date_range(start=start_time, end=end_time, freq="h")
         ]
         logger.info(
-            f"Timestamps from {timestamps[0]} to {timestamps[-1]}. Total: {len(timestamps)}"
+            f"Complete. {timestamps[0]} -- {timestamps[-1]}. Total: {len(timestamps)}"
         )
 
         # 1. Obtenemos precios de la hora anterior
@@ -42,9 +42,13 @@ def complete_data(
         )
 
         for timestamp in timestamps:
-            # 1. Obtenemos precios de la hora actual
+            # 1. Obtenemos precios de la hora actual. Si no hay precios, no hay nada que hacer y salimos
             # 2. Los ordenamos por fecha. El append se hace en orden de fecha
             last_all = storage.get_spot_price_curation(timestamp)
+            if not last_all:
+                logger.info(f"Completer: S {timestamp} - No new prices. Returning")
+                return True
+            
             last_all.sort(key=lambda x: x[5])
             logger.info(
                 f"Completer: S {timestamp} {len(last_all)} new prices - {len(prev_id_comb)} prev combos"
@@ -92,7 +96,7 @@ def main(
     start_time: Union[datetime, bool],
     end_time: Union[datetime, bool],
     storage: Optional[AbstractSpotStorage] = None,
-) -> str or bool:
+) -> str:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -102,18 +106,18 @@ def main(
     - storage (Storage): Storage object to store the retrieved spot prices. If None, defaults to a SyncSpotStorage object.
 
     Returns:
-    - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
+    - str: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
-    logger = get_logger(__name__, task_id)
-    logger.info(f"Starting execution at {datetime.now()} for {task_id}")
+    logger = get_logger_nm(__name__, task_id)
+    logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
 
     if isinstance(start_time, bool):
-        start_time = datetime.now().replace(
+        start_time = datetime.now(tz=timezone.utc).replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=2)
 
     if isinstance(end_time, bool):
-        end_time = datetime.now().replace(
+        end_time = datetime.now(tz=timezone.utc).replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=1)
 
@@ -146,9 +150,6 @@ def main(
 
 
 if __name__ == "__main__":
-    logger = get_logger()
-    logger.info(f"Starting execution at {datetime.now()}")
-
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-s",
@@ -172,13 +173,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if not args.start and args.end:
-        logger.error("Start time must be provided if end time is provided")
         exit(1)
 
     start_time, end_time = False, False
     if args.start:
         if not args.end:
-            end_time = datetime.now()
+            end_time = datetime.now(tz=timezone.utc)
         else:
             end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 

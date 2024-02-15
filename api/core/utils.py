@@ -1,5 +1,5 @@
 from typing import Dict, List, Optional, Tuple, Union
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import HTTPException
 from collections import defaultdict
 import numpy as np
@@ -75,7 +75,7 @@ def handle_dates(
         pass  # No changes needed for the default values
     elif start and not end:
         start_ret = datetime.strptime(start, "%Y-%m-%d-%H")
-        end_ret = datetime.now()
+        end_ret = datetime.now(tz=timezone.utc)
     elif not start and end:
         raise HTTPException(status_code=400, detail="end provided without start")
     elif start and end:
@@ -83,7 +83,7 @@ def handle_dates(
         end_ret = datetime.strptime(end, "%Y-%m-%d-%H")
         if start_ret > end_ret:
             raise HTTPException(status_code=400, detail="start greater than end")
-        now = datetime.now()
+        now = datetime.now(tz=timezone.utc)
         if start_ret > now or end_ret > now:
             raise HTTPException(
                 status_code=400, detail="start or end is greater than current datetime"

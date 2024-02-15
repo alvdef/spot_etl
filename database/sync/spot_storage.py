@@ -258,8 +258,8 @@ class SyncSpotStorage(AbstractSpotStorage):
             spot_az = [tuple[1] for tuple in spot_results]
             return spot_az
 
-        except:
-            self.log.error(f"Error retrieving regions and availability zones")
+        except (psycopg2.Error, Exception) as e:
+            self.log.error(f"Error in get_regions: {e}")
             return []
         finally:
             cursor.close()
@@ -373,7 +373,6 @@ class SyncSpotStorage(AbstractSpotStorage):
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(f"Inserted {total_rows} non existent prices")
 
             cursor.close()
             return total_rows
@@ -396,7 +395,6 @@ class SyncSpotStorage(AbstractSpotStorage):
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(f"Inserted {total_rows} on_demand prices into the database")
 
             cursor.close()
             return total_rows
@@ -421,9 +419,6 @@ class SyncSpotStorage(AbstractSpotStorage):
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(
-                f'Inserted {total_rows} completed prices into the database for timestamp "{timestamp}"'
-            )
 
             cursor.close()
             return total_rows
@@ -442,7 +437,7 @@ class SyncSpotStorage(AbstractSpotStorage):
 
     def insert_spot_prices(self, region: str, spot_array: List[Tuple]) -> int:
         if not spot_array:
-            self.log.info(f'No spot prices to insert for region "{region}"')
+            self.log.warning(f'Insertion. {region} - no prices')
             return 0
 
         connection = Psycopg2DatabaseManager.get_connection()
@@ -462,9 +457,6 @@ class SyncSpotStorage(AbstractSpotStorage):
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(
-                f'Inserted {total_rows} rows into the database for region "{region}"'
-            )
 
             cursor.close()
             return total_rows
@@ -491,7 +483,6 @@ class SyncSpotStorage(AbstractSpotStorage):
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(f"Inserted {total_rows} stats.")
 
             cursor.close()
             return total_rows
@@ -514,7 +505,6 @@ class SyncSpotStorage(AbstractSpotStorage):
 
             connection.commit()
             total_rows = cursor.rowcount
-            self.log.info(f"Inserted {total_rows} stats.")
 
             cursor.close()
             return total_rows
@@ -560,7 +550,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             Psycopg2DatabaseManager.release_connection(connection)
 
     def insert_non_existent_prices_log(
-        self, task_id: str, region: str, stats: dict, start_time: datetime, spot: bool
+        self, task_id: str, region: str, stats: dict, timestamp: datetime, spot: bool
     ) -> None:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
@@ -577,7 +567,7 @@ class SyncSpotStorage(AbstractSpotStorage):
                     stats["num_missing"],
                     stats["num_retrieved"],
                     stats["num_non_existent"],
-                    start_time,
+                    timestamp,
                     task_id,
                 ),
             )

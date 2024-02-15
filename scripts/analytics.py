@@ -153,11 +153,11 @@
 #     - bool: True if the calculations are completed successfully. False otherwise.
 #     """
 #     logger = get_logger(task_id)
-#     logger.info(f"Starting execution at {datetime.now()} for {task_id}")
+#     logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
 
 #     if not start_time and not end_time:
-#         start_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
-#         end_time = datetime.now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+#         start_time = datetime.now(tz=timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+#         end_time = datetime.now(tz=timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
 
 #     logger.info(f"Generating stats for prices from {start_time} to {end_time}")
 

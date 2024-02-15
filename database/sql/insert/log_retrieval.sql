@@ -5,5 +5,5 @@ INSERT INTO retrieval_logs (
 UPDATE task_logs
 SET 
     exec_finish = NOW() AT TIME ZONE 'UTC',
-    task_status = 'finished'::task_status
+    task_status = 'finish'::task_status
 WHERE id = %s;

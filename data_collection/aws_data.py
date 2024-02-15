@@ -7,7 +7,7 @@ import tempfile
 import boto3
 import botocore.exceptions
 import concurrent.futures
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import pandas as pd
 from .utils import download_file, format_tuple
 
@@ -187,10 +187,6 @@ class AWSInfoRetriever:
         - List of tuples containing the spot prices for the specified region.
         """
         end_time = start_time + timedelta(hours=1)
-        self.log.info(
-            f"Getting prices for {self.region} from {start_time} to {end_time}"
-        )
-
         try:
             spot_prices = self.__request_spot_info(
                 self.ec2,
@@ -368,7 +364,6 @@ class AWSInfoRetriever:
         logger.info(f"Files: {file_names}")
         result_list = []
         for file in file_names:
-            logger.info(f"Starting {file}")
             df = pd.read_csv(file, low_memory=False)
             linux_variants = [
                 "Linux",
@@ -395,7 +390,6 @@ class AWSInfoRetriever:
             ]
 
             result_list.extend(result_df.itertuples(index=False, name=None))
-            logger.info(f"Finished {file}")
 
         return result_list
 
@@ -405,7 +399,7 @@ class AWSInfoRetriever:
         paginator = client.get_paginator("list_price_lists")
 
         response_iterator = paginator.paginate(
-            ServiceCode="AmazonEC2", EffectiveDate=datetime.now(), CurrencyCode="USD"
+            ServiceCode="AmazonEC2", EffectiveDate=datetime.now(tz=timezone.utc), CurrencyCode="USD"
         )
 
         price_lists_data = []  # Create a list to store the data
@@ -428,7 +422,6 @@ class AWSInfoRetriever:
             if region in regions:
                 urls.append(response["Url"])
 
-        logger.info(urls)
 
         if NUM_PROCESSES is None:
             num_proc = 1
@@ -437,9 +430,7 @@ class AWSInfoRetriever:
 
         with multiprocessing.Pool(num_proc) as pool:
             temp_dir = tempfile.mkdtemp()
-            logger.info(f"Downloading {len(urls)} files to {temp_dir}")
             file_paths = pool.starmap(download_file, [(url, temp_dir) for url in urls])
 
-        logger.info("Finished downloading")
         return file_paths
 

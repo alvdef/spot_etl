@@ -3,7 +3,7 @@ import concurrent.futures
 import argparse
 from logging import Logger
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 import pytz
 
@@ -134,15 +134,15 @@ def main(
     storage: Optional[AbstractSpotStorage] = None,
 ) -> Union[str, bool]:
     logger = get_logger(__name__, task_id)
-    logger.info(f"Starting execution at {datetime.now()} for {task_id}")
+    logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
 
     if isinstance(start_time, bool):
-        start_time = datetime.now().replace(
+        start_time = datetime.now(tz=timezone.utc).replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=2)
 
     if isinstance(end_time, bool):
-        end_time = datetime.now().replace(
+        end_time = datetime.now(tz=timezone.utc).replace(
             minute=0, second=0, microsecond=0
         ) - timedelta(hours=1)
 
@@ -222,7 +222,7 @@ def main(
 
 if __name__ == "__main__":
     logger = get_logger()
-    logger.info(f"Starting execution at {datetime.now()}")
+    logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)}")
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -258,7 +258,7 @@ if __name__ == "__main__":
     start_time, end_time = False, False
     if args.start:
         if not args.end:
-            end_time = datetime.now()
+            end_time = datetime.now(tz=timezone.utc)
         else:
             end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
