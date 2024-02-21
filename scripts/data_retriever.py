@@ -14,7 +14,7 @@ from log import EmptyLogger, get_logger
 def retrieval_on_demand(storage, regions: list, logger):
     ec2_reg = AWSInfoRetriever(logger=logger)
     on_demand_prices = ec2_reg.on_demand_prices(regions, logger)
-    logger.info(
+    print(
         f"Retrieved {len(on_demand_prices)} on demand prices. Inserting into database."
     )
     storage.insert_on_demand_prices(on_demand_prices)
@@ -48,7 +48,7 @@ def region_retrieval_spot(
             get_spot_prices_hour, num = ec2_reg.get_spot_prices_hour(hour)
             num_prices += num
             inserted_prices = storage.insert_spot_prices(region, get_spot_prices_hour)
-            logger.info(f"{region} -- {inserted_prices} inserted. {num_prices} retrieved.")
+            print(f"{region} -- {inserted_prices} inserted. {num_prices} retrieved.")
             
         stats = {
             "region": region,
@@ -60,7 +60,7 @@ def region_retrieval_spot(
         return region, stats
 
     except Exception as e:
-        logger.error(f"Error in region_retrieval ({region}): {e}", exc_info=True)
+        print(f"Error in region_retrieval ({region}): {e}", exc_info=True)
         return region, {"region": region, "num_prices": 0, "num_az": 0, "num_it": 0}
 
 
@@ -83,7 +83,7 @@ def main(
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
     logger = get_logger()
-    logger.info(f"Starting at {datetime.now(tz=timezone.utc)} for {task_id}")
+    print(f"Starting at {datetime.now(tz=timezone.utc)} for {task_id}")
 
     if isinstance(start_time, bool):
         start_time = datetime.now(tz=timezone.utc).replace(
@@ -100,6 +100,10 @@ def main(
 
     if end_time and isinstance(end_time, datetime):
         end_time = end_time.replace(minute=0, second=0, microsecond=0)
+        
+    if start_time >= end_time:
+        print("Start time is greater than end time")
+        return False
 
     if not storage:
         storage = SyncSpotStorage(logger=logger)
@@ -108,16 +112,16 @@ def main(
         Psycopg2DatabaseManager.initialize()
         ec2_info = AWSInfoRetriever(logger=logger)
         regions = ec2_info.regions
-        logger.info(f"Got the following regions: {regions}")
+        print(f"Got the following regions: {regions}")
 
         msg = ""
         if on_demand:
-            logger.info("Retrieving on demand prices")
+            print("Retrieving on demand prices")
             num_prices = retrieval_on_demand(storage, regions, logger)
             msg = f"Retrieved {num_prices} on demand prices."
 
         else:
-            logger.info(f"Spot prices {start_time} - {end_time}")
+            print(f"Spot prices {start_time} - {end_time}")
             new_prices = 0
             with concurrent.futures.ThreadPoolExecutor() as exec:
                 futures = [
@@ -137,14 +141,14 @@ def main(
                     got_prices.append(region)
                 storage.insert_retrieval_log(task_id, reg_stats, start_time, end_time)
             
-            logger.info(f"No prices {no_prices}")
+            print(f"No prices {no_prices}")
             msg = f"Retrieval finish. {len(regions)} regions -- {new_prices} prices -- {start_time} - {end_time}. "
 
-        logger.info(msg)
+        print(msg)
         return msg
 
     except Exception as e:
-        logger.error(f"Error on main: {e}", exc_info=True)
+        print(f"Error on main: {e}", exc_info=True)
         return "Error on main"
 
 
@@ -194,7 +198,7 @@ if __name__ == "__main__":
     start_time, end_time = False, False
     if args.start:
         if not args.end:
-            end_time = datetime.now()
+            end_time = datetime.now(tz=timezone.utc)
         else:
             end_time = datetime.strptime(args.end, "%Y-%m-%d-%H").astimezone(timezone.utc)
 

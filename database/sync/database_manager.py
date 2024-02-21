@@ -29,7 +29,7 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             cls.logger.debug(f"DatabaseManager initialized. {cls._pool}")
 
         except Exception as e:
-            cls.logger.error(f"Error initializing database: {e}")
+            print(f"Error initializing database: {e}")
             raise e
 
     @classmethod
@@ -55,7 +55,7 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             connection.commit()
 
         except Exception as e:
-            cls.logger.error(f"Error in setup_model: {e}")
+            print(f"Error in setup_model: {e}")
             raise e
 
         finally:

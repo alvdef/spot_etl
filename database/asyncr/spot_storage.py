@@ -26,7 +26,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return None if not spot_prices else spot_prices[0]
 
         except Exception as e:
-            self.log.error(f"Error in get_last_price: {e}")
+            print(f"Error in get_last_price: {e}")
             return None
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -63,7 +63,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return result
 
         except Exception as e:
-            self.log.error(f"Error in get_spot_prices: {e}")
+            print(f"Error in get_spot_prices: {e}")
             return []
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -92,7 +92,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return result
 
         except Exception as e:
-            self.log.error(f"Error in get_on_demand_prices: {e}")
+            print(f"Error in get_on_demand_prices: {e}")
             return []
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -115,7 +115,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return last_prices
 
         except Exception as e:
-            self.log.error(f"Error in get_spot_prices_curation: {e}")
+            print(f"Error in get_spot_prices_curation: {e}")
             return []
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -136,7 +136,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return non_existent_prices
 
         except Exception as e:
-            self.log.error(f"Error in get_non_existent_prices: {e}")
+            print(f"Error in get_non_existent_prices: {e}")
             return []
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -157,7 +157,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return [r[0] for r in result]
 
         except Exception as e:
-            self.log.error(
+            print(
                 f"Error in get_distinct_values {attribute}, spot={spot}, {region}: {e}"
             )
             return []
@@ -192,7 +192,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return dict(spot_az)
 
         except Exception as e:
-            self.log.error(f"Error in get_all_av_zones: {e}")
+            print(f"Error in get_all_av_zones: {e}")
             return {}
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -208,7 +208,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return result[0][0]
 
         except Exception as e:
-            self.log.error(f"Error in get_num_prices: {e}")
+            print(f"Error in get_num_prices: {e}")
             return 0
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -244,7 +244,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return info
 
         except Exception as e:
-            self.log.error(f"Error in overview: {e}")
+            print(f"Error in overview: {e}")
 
     async def attributes_general(self, spot: bool):
         try:
@@ -257,7 +257,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return info
 
         except Exception as e:
-            self.log.error(f"Error in overview: {e}")
+            print(f"Error in overview: {e}")
 
     async def overview(self, spot: bool):
         try:
@@ -294,4 +294,4 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return overview
 
         except Exception as e:
-            self.log.error(f"Error in overview: {e}", exc_info=True)
+            print(f"Error in overview: {e}", exc_info=True)

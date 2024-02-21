@@ -35,7 +35,7 @@ class SyncAppStorage(AbstractAppStorage):
             return task_id
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in new_task: {e}")
+            print(f"Error in new_task: {e}")
         finally:
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
@@ -52,12 +52,12 @@ class SyncAppStorage(AbstractAppStorage):
             cursor.execute(query)
             task = cursor.fetchone()
             cursor.close()
-            self.log.info(task)
+            print(task)
 
             return task
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_task: {e}")
+            print(f"Error in get_task: {e}")
         finally:
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
@@ -77,7 +77,7 @@ class SyncAppStorage(AbstractAppStorage):
             connection.commit()
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in update_task_status: {e}")
+            print(f"Error in update_task_status: {e}")
             connection.rollback()
         finally:
             cursor.close()
@@ -101,7 +101,7 @@ class SyncAppStorage(AbstractAppStorage):
             return user
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in create_user: {e}")
+            print(f"Error in create_user: {e}")
             connection.rollback()
         finally:
             cursor.close()
@@ -121,7 +121,7 @@ class SyncAppStorage(AbstractAppStorage):
             return user
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in update_user: {e}")
+            print(f"Error in update_user: {e}")
             connection.rollback()
         finally:
             cursor.close()
@@ -152,7 +152,7 @@ class SyncAppStorage(AbstractAppStorage):
                 return user
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_user: {e}")
+            print(f"Error in get_user: {e}")
         finally:
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
@@ -177,14 +177,14 @@ class SyncAppStorage(AbstractAppStorage):
                 "roles": parse_pg_array(user[2]),
                 "active": user[3],
             }
-            self.log.info(user)
+            print(user)
             if not user["active"]:
                 return False
             else:
                 return user
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_user: {e}")
+            print(f"Error in get_user: {e}")
         finally:
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
@@ -203,7 +203,7 @@ class SyncAppStorage(AbstractAppStorage):
             return role
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_role: {e}")
+            print(f"Error in get_role: {e}")
         finally:
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)

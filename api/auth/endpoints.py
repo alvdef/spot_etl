@@ -47,7 +47,7 @@ async def validate(request: Request, state: str):
         token = await oauth.google.authorize_access_token(request)  # type: ignore
 
     except OAuthError as e:
-        logger.error(e)
+        print(e)
         raise CREDENTIALS_EXCEPTION
 
     if "userinfo" not in token:
@@ -60,11 +60,11 @@ async def validate(request: Request, state: str):
         storage = AsyncAppStorage(logger=logger)
         user = await storage.get_user(user_email)
         if user is None or user is False:
-            logger.error("User not found")
+            print("User not found")
             raise NON_VALID_USER_EXCEPTION
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise DATABASE_EXCEPTION
 
     return create_token_response(user)
@@ -75,18 +75,18 @@ async def refresh(request: Request):
     try:
         form = await request.json()
         if form.get("grant_type") != "refresh_token":
-            logger.error("Wrong grant type")
+            print("Wrong grant type")
             raise CREDENTIALS_EXCEPTION
 
         refresh = form.get("refresh_token")
         payload = decode_token(refresh)
 
     except ExpiredSignatureError as e:
-        logger.error(e)
+        print(e)
         raise EXPIRED_TOKEN_EXCEPTION
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise CREDENTIALS_EXCEPTION
 
     user_id = payload.get("sub")
@@ -100,7 +100,7 @@ async def refresh(request: Request):
             raise NON_VALID_USER_EXCEPTION
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise DATABASE_EXCEPTION
 
     return create_token_response(user)

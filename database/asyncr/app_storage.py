@@ -32,7 +32,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 return task_id_ret
 
         except Exception as e:
-            self.log.error(f"Error in new_task: {e}")
+            print(f"Error in new_task: {e}")
             return None
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
@@ -48,7 +48,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 return task
 
         except Exception as e:
-            self.log.error(f"Error in get_task: {e}")
+            print(f"Error in get_task: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
@@ -63,7 +63,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 await connection.execute(query, status, user_id, task_id)
 
         except Exception as e:
-            self.log.error(f"Error in update_task_status: {e}")
+            print(f"Error in update_task_status: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
@@ -84,7 +84,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 return user
 
         except Exception as e:
-            self.log.error(f"Error in create_user: {e}")
+            print(f"Error in create_user: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
@@ -104,7 +104,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 return user
 
         except Exception as e:
-            self.log.error(f"Error in update_user: {e}")
+            print(f"Error in update_user: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
@@ -120,7 +120,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 return user
 
         except Exception as e:
-            self.log.error(f"Error in get_user: {e}")
+            print(f"Error in get_user: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
@@ -136,7 +136,7 @@ class AsyncAppStorage(AbstractAppStorage):
                 return user
 
         except Exception as e:
-            self.log.error(f"Error in get_user_by_id: {e}")
+            print(f"Error in get_user_by_id: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
@@ -152,6 +152,6 @@ class AsyncAppStorage(AbstractAppStorage):
                 return role or []
 
         except Exception as e:
-            self.log.error(f"Error in get_role: {e}")
+            print(f"Error in get_role: {e}")
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)

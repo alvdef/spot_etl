@@ -56,11 +56,11 @@ async def get_spot_prices(
             offset=offset,
         )
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
     if not prices:
-        logger.error("No prices found")
+        print("No prices found")
         raise NOT_FOUND_DB_EXCEPTION
 
     if not graph:
@@ -106,7 +106,7 @@ async def get_lastretrieval():
         return response_data
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
 
@@ -119,7 +119,7 @@ async def get_availabilityzone() -> Dict[str, List[str]]:
         return spot_azs
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
 
@@ -140,7 +140,7 @@ async def get_attributes(
         return response
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
 
@@ -152,5 +152,5 @@ async def overview():
         return res
 
     except Exception as e:
-        logger.error(e, exc_info=True)
+        print(e, exc_info=True)
         raise INTERNAL_SERVER_EXCEPTION

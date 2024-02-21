@@ -36,7 +36,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return None if not result else self.get_spot_prices(ids=[result[0][0]])[0]
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_last_price: {e}")
+            print(f"Error in get_last_price: {e}")
             return None
 
     def get_spot_prices(
@@ -123,7 +123,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return results
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error retrieving data: {e}")
+            print(f"Error retrieving data: {e}")
             return []
         finally:
             cursor.close()
@@ -165,7 +165,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return results
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error retrieving data: {e}")
+            print(f"Error retrieving data: {e}")
             return []
         finally:
             cursor.close()
@@ -191,7 +191,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return last_prices
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_spot_prices_curation: {e}")
+            print(f"Error in get_spot_prices_curation: {e}")
             return []
         finally:
             cursor.close()
@@ -216,7 +216,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return non_existent_prices
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_non_existent_prices: {e}")
+            print(f"Error in get_non_existent_prices: {e}")
             return []
         finally:
             cursor.close()
@@ -237,7 +237,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return spot_regions
 
         except:
-            self.log.error(f"Error in get_regions")
+            print(f"Error in get_regions")
             return []
         finally:
             cursor.close()
@@ -259,7 +259,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return spot_az
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_regions: {e}")
+            print(f"Error in get_regions: {e}")
             return []
         finally:
             cursor.close()
@@ -285,7 +285,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return spot_az
 
         except:
-            self.log.error(f"Error retrieving regions and availability zones")
+            print(f"Error retrieving regions and availability zones")
             return {}
         finally:
             cursor.close()
@@ -308,7 +308,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return its
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_instance_types: {e}")
+            print(f"Error in get_instance_types: {e}")
             return []
         finally:
             cursor.close()
@@ -333,7 +333,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return pds
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_product_descriptions: {e}")
+            print(f"Error in get_product_descriptions: {e}")
             return []
         finally:
             cursor.close()
@@ -355,7 +355,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return result[0]
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in get_num_prices: {e}")
+            print(f"Error in get_num_prices: {e}")
             return 0
         finally:
             cursor.close()
@@ -378,7 +378,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_non_existent_prices: {e}")
+            print(f"Error in insert_non_existent_prices: {e}")
             connection.rollback()
             return 0
         finally:
@@ -400,7 +400,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_on_demand_prices: {e}")
+            print(f"Error in insert_on_demand_prices: {e}")
             connection.rollback()
             return 0
         finally:
@@ -424,11 +424,11 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_curated_ids: {e}")
+            print(f"Error in insert_curated_ids: {e}")
             (
                 connection.rollback()
                 if not connection.closed
-                else self.log.error("Connection closed")
+                else print("Connection closed")
             )  # Rollback the current transaction
             return 0
         finally:
@@ -437,7 +437,7 @@ class SyncSpotStorage(AbstractSpotStorage):
 
     def insert_spot_prices(self, region: str, spot_array: List[Tuple]) -> int:
         if not spot_array:
-            self.log.warning(f'Insertion. {region} - no prices')
+            print(f'Insertion. {region} - no prices')
             return 0
 
         connection = Psycopg2DatabaseManager.get_connection()
@@ -462,11 +462,11 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_spot_prices: {e}", exc_info=True)
+            print(f"Error in insert_spot_prices: {e}", exc_info=True)
             (
                 connection.rollback()
                 if not connection.closed
-                else self.log.error("Connection closed")
+                else print("Connection closed")
             )  # Rollback the current transaction
             return 0
         finally:
@@ -488,7 +488,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_price_stats: {e}")
+            print(f"Error in insert_price_stats: {e}")
             connection.rollback()
             return 0
         finally:
@@ -510,7 +510,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_price_stats: {e}")
+            print(f"Error in insert_price_stats: {e}")
             connection.rollback()
             return 0
         finally:
@@ -543,7 +543,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             cursor.close()
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_retrieval_log: {e}")
+            print(f"Error in insert_retrieval_log: {e}")
             connection.rollback()
         finally:
             cursor.close()
@@ -576,7 +576,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             cursor.close()
 
         except (psycopg2.Error, Exception) as e:
-            self.log.error(f"Error in insert_non_existent_prices_log: {e}")
+            print(f"Error in insert_non_existent_prices_log: {e}")
             connection.rollback()
         finally:
             cursor.close()
@@ -620,7 +620,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return info
 
         except Exception as e:
-            self.log.error(f"Error in overview: {e}")
+            print(f"Error in overview: {e}")
 
     def attributes_general(self, spot: bool):
         try:
@@ -633,7 +633,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return info
 
         except Exception as e:
-            self.log.error(f"Error in overview: {e}")
+            print(f"Error in overview: {e}")
 
     def overview(self, spot: bool):
         try:
@@ -666,4 +666,4 @@ class SyncSpotStorage(AbstractSpotStorage):
             return overview
 
         except Exception as e:
-            self.log.error(f"Error in overview: {e}", exc_info=True)
+            print(f"Error in overview: {e}", exc_info=True)

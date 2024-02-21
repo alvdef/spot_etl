@@ -4,7 +4,7 @@ import pytz
 import argparse
 import os
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from pandas import date_range
 
@@ -24,7 +24,7 @@ def complete_data(
             timestamp.astimezone(pytz.utc)
             for timestamp in date_range(start=start_time, end=end_time, freq="h")
         ]
-        logger.info(
+        print(
             f"Complete. {timestamps[0]} -- {timestamps[-1]}. Total: {len(timestamps)}"
         )
 
@@ -37,7 +37,7 @@ def complete_data(
         prev_all.sort(key=lambda x: x[6])
 
         prev_id_comb = {tuple(price[1:5]): price[0] for price in prev_all}
-        logger.info(
+        print(
             f"Completer: Previous prices (total: {len(prev_all)} - combos: {len(prev_id_comb)})"
         )
 
@@ -46,11 +46,11 @@ def complete_data(
             # 2. Los ordenamos por fecha. El append se hace en orden de fecha
             last_all = storage.get_spot_price_curation(timestamp)
             if not last_all:
-                logger.info(f"Completer: S {timestamp} - No new prices. Returning")
+                print(f"Completer: S {timestamp} - No new prices. Returning")
                 return True
             
             last_all.sort(key=lambda x: x[5])
-            logger.info(
+            print(
                 f"Completer: S {timestamp} {len(last_all)} new prices - {len(prev_id_comb)} prev combos"
             )
 
@@ -77,7 +77,7 @@ def complete_data(
             combined_ids = [id for sublist in last_id_comb.values() for id in sublist]
             num_insert = storage.insert_curated_ids(combined_ids, timestamp)
 
-            logger.info(
+            print(
                 f"Completer: F {timestamp} - {num_combos_ret} combos retrieved - {num_combos_tot} combos total - {num_tot_prices} prices total - {num_insert} inserted\n"
             )
 
@@ -87,7 +87,7 @@ def complete_data(
         return True
 
     except Exception as e:
-        logger.error(f"An error occurred in complete_data: {e}", exc_info=True)
+        print(f"An error occurred in complete_data: {e}", exc_info=True)
         return False
 
 
@@ -109,7 +109,7 @@ def main(
     - str: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
     logger = get_logger_nm(__name__, task_id)
-    logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
+    print(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
 
     if isinstance(start_time, bool):
         start_time = datetime.now(tz=timezone.utc).replace(
@@ -132,20 +132,15 @@ def main(
         if not storage:
             storage = SyncSpotStorage(logger=logger)
 
-        load_dotenv()
-        tz = pytz.timezone(str(os.getenv("TIMEZONE")))
-        start_time = tz.localize(start_time)
-        end_time = tz.localize(end_time)
-
         total_prices = complete_data(storage, start_time, end_time, logger)
 
         msg = f"From {start_time} to {end_time}. Total prices (including previous) = {total_prices}."
 
-        logger.info(msg)
+        print(msg)
         return msg
 
     except Exception as e:
-        logger.error(f"Error on main: {e}", exc_info=True)
+        print(f"Error on main: {e}", exc_info=True)
         return "Error on main"
 
 
@@ -180,9 +175,9 @@ if __name__ == "__main__":
         if not args.end:
             end_time = datetime.now(tz=timezone.utc)
         else:
-            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
+            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H").astimezone(timezone.utc)
 
-        start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
+        start_time = datetime.strptime(args.start, "%Y-%m-%d-%H").astimezone(timezone.utc)
 
     if not main("", start_time, end_time, args.ondemand):
         # main returned False -> something went wrong

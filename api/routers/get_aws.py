@@ -24,5 +24,5 @@ async def instance_types_from_props(cpu: int, mem_cpu: int):
         )
         return instance_types
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION

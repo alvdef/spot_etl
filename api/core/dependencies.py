@@ -25,7 +25,7 @@ def verify_token(
     user_token: Annotated[str, Depends(oauth2_scheme)]
 ) -> Dict[str, Union[str, List[str]]]:
     if user_token is None:
-        logger.error("No token")
+        print("No token")
         raise BAD_REQUEST_EXCEPTION
 
     try:
@@ -33,11 +33,11 @@ def verify_token(
         return token
 
     except ExpiredSignatureError:
-        logger.warning("Expired token")
+        print("Expired token")
         raise EXPIRED_TOKEN_EXCEPTION
 
     except InvalidTokenError as e:
-        logger.error(e)
+        print(e)
         raise BAD_REQUEST_EXCEPTION
 
 

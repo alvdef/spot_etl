@@ -61,7 +61,7 @@ def region_retrieval_missing_spot(
             regions=[region],
             retrieval_timestamp=(timestamp, timestamp + timedelta(hours=1)),
         )
-        logger.info(f"Got {len(records)} spot prices from the database.")
+        print(f"Got {len(records)} spot prices from the database.")
         previous_non_existent = storage.get_non_existent_prices(True, region)
 
         missing_prices, num_total = infer_missing_spot_prices(
@@ -72,15 +72,15 @@ def region_retrieval_missing_spot(
             ec2_reg.product_description,
         )
 
-        logger.info(
+        print(
             f"Fetching data for {len(missing_prices)} missing tuples for {region}"
         )
         spot_prices = ec2_reg.get_spot_prices(list(missing_prices), timestamp)
 
         if spot_prices:
-            logger.info(f"Got {len(spot_prices)} missing prices for {region}")
+            print(f"Got {len(spot_prices)} missing prices for {region}")
         else:
-            logger.info(
+            print(
                 f"No missing prices on {region}. Tuples didn't correspond to a real instance."
             )
 
@@ -105,11 +105,11 @@ def region_retrieval_missing_spot(
                 len(non_existent) if non_existent else 0
             ),  # num precios construidos, pero que no existen (no existe ese so para esa instancia, etc)
         }
-        logger.info(stats)
+        print(stats)
         return region, spot_prices, non_existent, stats
 
     except Exception as e:
-        logger.error(
+        print(
             f"Error in region_retrieval_missing_spot ({region}): {e}", exc_info=True
         )
         return (
@@ -134,7 +134,7 @@ def main(
     storage: Optional[AbstractSpotStorage] = None,
 ) -> Union[str, bool]:
     logger = get_logger(__name__, task_id)
-    logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
+    print(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
 
     if isinstance(start_time, bool):
         start_time = datetime.now(tz=timezone.utc).replace(
@@ -160,18 +160,18 @@ def main(
         msg = ""
         if on_demand:
             regions = storage.get_regions(spot=False)
-            logger.info(f"Got the following on demand regions: {regions}")
+            print(f"Got the following on demand regions: {regions}")
             raise Exception("On demand completer not implemented.")
 
         else:
             regions = storage.get_regions(spot=True)
-            logger.info(f"Got the following spot regions: {regions}")
+            print(f"Got the following spot regions: {regions}")
 
             load_dotenv()
             tz = pytz.timezone(str(os.getenv("TIMEZONE")))
             start_time = tz.localize(start_time)
             end_time = tz.localize(end_time)
-            logger.info(f"Completing spot prices from {start_time} to {end_time}")
+            print(f"Completing spot prices from {start_time} to {end_time}")
 
             new_prices = 0
             non_existent_prices = 0
@@ -185,11 +185,11 @@ def main(
 
             for future in concurrent.futures.as_completed(futures):
                 region, spot_prices, non_existent, stats = future.result()
-                logger.info(f"Got spot and missing prices from {region}")
-                logger.info(spot_prices)
-                logger.info(non_existent)
-                logger.info(stats)
-                logger.info("\n\n")
+                print(f"Got spot and missing prices from {region}")
+                print(spot_prices)
+                print(non_existent)
+                print(stats)
+                print("\n\n")
                 # new_prices += storage.insert_spot_prices(region, spot_prices)
                 # non_existent_prices += storage.insert_non_existent_prices(
                 #     non_existent, True
@@ -202,7 +202,7 @@ def main(
                 #     spot=True,
                 # )
 
-            logger.info(f"Retrieved {new_prices} missing prices ({start_time})")
+            print(f"Retrieved {new_prices} missing prices ({start_time})")
             # total_prices = 0
             # if new_prices != 0:
             #     total_prices = complete_data(storage, start_time, end_time, logger)
@@ -212,17 +212,17 @@ def main(
                 f"Registered {non_existent_prices} non existent prices. Added retrieval timestamp to {{total_prices}} prices."
             )
 
-        logger.info(msg)
+        print(msg)
         return msg
 
     except Exception as e:
-        logger.error(f"Error on main: {e}", exc_info=True)
+        print(f"Error on main: {e}", exc_info=True)
         return False
 
 
 if __name__ == "__main__":
     logger = get_logger()
-    logger.info(f"Starting execution at {datetime.now(tz=timezone.utc)}")
+    print(f"Starting execution at {datetime.now(tz=timezone.utc)}")
 
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -252,7 +252,7 @@ if __name__ == "__main__":
     storage = SyncSpotStorage(logger)
 
     if not args.start and args.end:
-        logger.error("Start time must be provided if end time is provided")
+        print("Start time must be provided if end time is provided")
         exit(1)
 
     start_time, end_time = False, False

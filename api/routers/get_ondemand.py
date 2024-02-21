@@ -51,7 +51,7 @@ async def get_on_demand_prices(
         return response_data
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
 
@@ -64,7 +64,7 @@ async def get_regions() -> List[str]:
         return od_regions
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
 
@@ -77,7 +77,7 @@ async def get_attributes():
         return response
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION
 
 
@@ -89,5 +89,5 @@ async def overview():
         return res
 
     except Exception as e:
-        logger.error(e)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION

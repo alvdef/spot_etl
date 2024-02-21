@@ -64,7 +64,7 @@ class AWSInfoRetriever:
             self.__instance_types = []
 
         except botocore.exceptions.NoRegionError as e:
-            self.log.error(
+            print(
                 f"Region '{reg}' is not available. Please choose a different region.",
                 exc_info=True,
             )
@@ -94,7 +94,7 @@ class AWSInfoRetriever:
                         break
                     describe_args["NextToken"] = response["NextToken"]
             except botocore.exceptions.ClientError as e:
-                self.log.error(
+                print(
                     f"An error occurred while getting availability zones for region '{self.region}': {e.response['Error']['Message']}",
                     exc_info=True,
                 )
@@ -122,7 +122,7 @@ class AWSInfoRetriever:
                         break
                     describe_args["NextToken"] = response["NextToken"]
             except botocore.exceptions.ClientError as e:
-                self.log.error(
+                print(
                     f"An error occurred while getting instance types for region '{self.region}': {e.response['Error']['Message']}",
                     exc_info=True,
                 )
@@ -130,7 +130,7 @@ class AWSInfoRetriever:
 
         return self.__instance_types
 
-    async def infer_instance_types(self, vcpu: int, mem_per_cpu: int) -> list:
+    async def infer_instance_types(self, vcpu: int, mem_per_cpu: int, compute_optimized: bool=False) -> list:
         """
         Infers AWS EC2 instance types based on the specified CPU and memory requirements.
         Will take the maximum of total_mem and vcpu*mem_per_cpu to determine the memory requirement.
@@ -152,6 +152,7 @@ class AWSInfoRetriever:
                     "MemoryGiBPerVCpu": {"Min": mem_per_cpu},
                 },
             }
+            if compute_optimized: describe_args["InstanceRequirements"]["AllowedInstanceTypes"] = ["c*"]
 
             instance_types = []
             while True:
@@ -196,7 +197,7 @@ class AWSInfoRetriever:
                 end_time,
             )
         except botocore.exceptions.ClientError as e:
-            self.log.error(
+            print(
                 f"An error occurred while getting spot prices for region '{self.region}': {e.response['Error']['Message']}",
                 exc_info=True,
             )
@@ -252,7 +253,7 @@ class AWSInfoRetriever:
             return prices
 
         except Exception as e:
-            self.log.error(
+            print(
                 f"An error occurred while getting missing spot prices for region '{self.region}': {e}",
                 exc_info=True,
             )
@@ -361,7 +362,7 @@ class AWSInfoRetriever:
             regions = self.regions
 
         file_names = self.__get_on_demand_files(regions, logger)
-        logger.info(f"Files: {file_names}")
+        print(f"Files: {file_names}")
         result_list = []
         for file in file_names:
             df = pd.read_csv(file, low_memory=False)
