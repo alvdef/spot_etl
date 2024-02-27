@@ -1,12 +1,11 @@
 from fastapi import APIRouter, Depends
 
 from data_collection import AWSInfoRetriever
-from log import get_logger
 
 from core.dependencies import data_role
 from core.exceptions import INTERNAL_SERVER_EXCEPTION
 
-logger = get_logger()
+
 router = APIRouter(
     prefix="/aws",
     tags=["aws"],

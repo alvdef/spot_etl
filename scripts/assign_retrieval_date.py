@@ -2,22 +2,15 @@ from typing import Optional, Union
 from collections import defaultdict
 import pytz
 import argparse
-import os
-import logging
 from datetime import datetime, timedelta, timezone
-from dotenv import load_dotenv
 from pandas import date_range
 
-
 from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
-from log import get_logger_nm, EmptyLogger
+from scripts.script_utils import handle_dates
 
 
 def complete_data(
-    storage: AbstractSpotStorage,
-    start_time: datetime,
-    end_time: datetime,
-    logger: logging.Logger = EmptyLogger(),
+    storage: AbstractSpotStorage, start_time: datetime, end_time: datetime
 ):
     try:
         timestamps = [
@@ -47,8 +40,8 @@ def complete_data(
             last_all = storage.get_spot_price_curation(timestamp)
             if not last_all:
                 print(f"Completer: S {timestamp} - No new prices. Returning")
-                return True
-            
+                continue
+
             last_all.sort(key=lambda x: x[5])
             print(
                 f"Completer: S {timestamp} {len(last_all)} new prices - {len(prev_id_comb)} prev combos"
@@ -78,24 +71,23 @@ def complete_data(
             num_insert = storage.insert_curated_ids(combined_ids, timestamp)
 
             print(
-                f"Completer: F {timestamp} - {num_combos_ret} combos retrieved - {num_combos_tot} combos total - {num_tot_prices} prices total - {num_insert} inserted\n"
+                f"Completer: F {timestamp} - {num_combos_ret} combos retrieved - {num_combos_tot} combos total\n"
+                f"{num_tot_prices} prices total - {num_insert} inserted\n"
             )
-
             # Filtramos last_id_comb para quedarnos con la combinacion de mayor fecha (la ultima en la lista)
             prev_id_comb = {comb: id[-1] for comb, id in last_id_comb.items()}
 
         return True
 
     except Exception as e:
-        print(f"An error occurred in complete_data: {e}", exc_info=True)
+        print(f"An error occurred in complete_data: {e}")
         return False
 
 
 def main(
-    task_id: str,
     start_time: Union[datetime, bool],
     end_time: Union[datetime, bool],
-    storage: Optional[AbstractSpotStorage] = None,
+    task_id: str = "",
 ) -> str:
     """
     Retrieve spot prices for a given time range and store them in a database.
@@ -108,40 +100,23 @@ def main(
     Returns:
     - str: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
-    logger = get_logger_nm(__name__, task_id)
     print(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
-
-    if isinstance(start_time, bool):
-        start_time = datetime.now(tz=timezone.utc).replace(
-            minute=0, second=0, microsecond=0
-        ) - timedelta(hours=2)
-
-    if isinstance(end_time, bool):
-        end_time = datetime.now(tz=timezone.utc).replace(
-            minute=0, second=0, microsecond=0
-        ) - timedelta(hours=1)
-
-    if start_time and isinstance(start_time, datetime):
-        start_time = start_time.replace(minute=0, second=0, microsecond=0)
-
-    if end_time and isinstance(end_time, datetime):
-        end_time = end_time.replace(minute=0, second=0, microsecond=0)
+    start_time, end_time = handle_dates(start_time, end_time)
 
     try:
         Psycopg2DatabaseManager.initialize()
-        if not storage:
-            storage = SyncSpotStorage(logger=logger)
+        storage = SyncSpotStorage()
 
-        total_prices = complete_data(storage, start_time, end_time, logger)
+        total_prices = complete_data(storage, start_time, end_time)
 
-        msg = f"From {start_time} to {end_time}. Total prices (including previous) = {total_prices}."
-
-        print(msg)
-        return msg
+        print(
+            f"From {start_time} to {end_time}. Total prices (including previous) = {total_prices}."
+        )
+        return True
 
     except Exception as e:
-        print(f"Error on main: {e}", exc_info=True)
-        return "Error on main"
+        print(f"Error on main: {e}")
+        return False
 
 
 if __name__ == "__main__":
@@ -155,16 +130,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH"
     )
-    parser.add_argument(
-        "-l", "--local", type=str, help="check local storage instead of database"
-    )
-    parser.add_argument(
-        "-od",
-        "--ondemand",
-        type=bool,
-        default=False,
-        help="retreives on demand prices instead",
-    )
     args = parser.parse_args()
 
     if not args.start and args.end:
@@ -175,11 +140,15 @@ if __name__ == "__main__":
         if not args.end:
             end_time = datetime.now(tz=timezone.utc)
         else:
-            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H").astimezone(timezone.utc)
+            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H").astimezone(
+                timezone.utc
+            )
 
-        start_time = datetime.strptime(args.start, "%Y-%m-%d-%H").astimezone(timezone.utc)
+        start_time = datetime.strptime(args.start, "%Y-%m-%d-%H").astimezone(
+            timezone.utc
+        )
 
-    if not main("", start_time, end_time, args.ondemand):
+    if not main(start_time, end_time):
         # main returned False -> something went wrong
         exit(1)
 

@@ -1,12 +1,9 @@
 from typing import Optional
 import concurrent.futures
-from logging import Logger
-
-from log import EmptyLogger
 
 
-def get_task_manager(logger: Optional[Logger] = None) -> "TaskManager":
-    return TaskManager() if logger is None else TaskManager(logger)
+def get_task_manager() -> "TaskManager":
+    return TaskManager()
 
 
 class TaskManager:
@@ -14,7 +11,7 @@ class TaskManager:
     A class used to manage tasks using a ProcessPoolExecutor.
 
     Args:
-    - logger (EmptyLogger): A logger object to log messages. Defaults to EmptyLogger().
+    -  (EmptyLogger): A  object to log messages. Defaults to EmptyLogger().
 
     Methods:
     - submit_task(user_id, task, *args): Submits a task to the executor.
@@ -24,10 +21,9 @@ class TaskManager:
     - shutdown(): Shuts down the executor.
     """
 
-    def __init__(self, logger: Logger = EmptyLogger()):
+    def __init__(self):
         self.__tasks = {}
         self.__process_executor = concurrent.futures.ProcessPoolExecutor()
-        self.log = logger
 
     def __del__(self):
         self.shutdown()

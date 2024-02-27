@@ -1,18 +1,13 @@
 from typing import Dict, List, Optional, Tuple
 from collections import defaultdict
 from datetime import datetime, timedelta
-from logging import Logger
 
 from ..interfaces import AbstractSpotStorage
 from .database_manager import AsyncpgDatabaseManager
 from ..utils import build_price_query
-from log import EmptyLogger
 
 
 class AsyncSpotStorage(AbstractSpotStorage):
-    def __init__(self, logger: Logger = EmptyLogger()) -> None:
-        self.log = logger
-
     ############################# Getters for prices #############################
     async def get_last_price(self):
         connection = await AsyncpgDatabaseManager.get_connection()
@@ -294,4 +289,4 @@ class AsyncSpotStorage(AbstractSpotStorage):
             return overview
 
         except Exception as e:
-            print(f"Error in overview: {e}", exc_info=True)
+            print(f"Error in overview: {e}")

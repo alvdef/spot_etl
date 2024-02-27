@@ -2,13 +2,12 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request
 
 from database import AsyncAppStorage
-from log import get_logger
 
 from core.utils import handle_dates
 from core.dependencies import get_user_id, task_role
 from api_tasks import LambdaTaskManager
 
-logger = get_logger()
+
 router = APIRouter(
     prefix="/task",
     tags=["retrieval, control, analytics"],
@@ -30,12 +29,10 @@ async def start_task(
     start_time, end_time = handle_dates(start, end)
 
     try:
-        task_manager = LambdaTaskManager(logger=logger)
-        func_id = task_manager.submit_task(
-            "retrieval", start_time, end_time, on_demand
-        )
+        task_manager = LambdaTaskManager()
+        func_id = task_manager.submit_task("retrieval", start_time, end_time, on_demand)
 
-        storage = AsyncAppStorage(logger)
+        storage = AsyncAppStorage()
         task_id = await storage.new_task(user_id, task, ip, func_id)
 
     except RuntimeError as e:
@@ -53,7 +50,7 @@ async def status_task(task_id: str, user_id: str = Depends(get_user_id)):
         raise HTTPException(status_code=400, detail="No task id provided")
 
     try:
-        storage = AsyncAppStorage(logger)
+        storage = AsyncAppStorage()
         status = await storage.get_task_status(user_id, task_id)
 
     except KeyError as e:

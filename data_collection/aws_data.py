@@ -1,5 +1,4 @@
 from typing import Any, Dict, List, Optional, Tuple
-from logging import Logger
 import asyncio
 import multiprocessing
 import os
@@ -11,7 +10,6 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 from .utils import download_file, format_tuple
 
-from log import EmptyLogger
 
 cpu_count = os.cpu_count()
 NUM_PROCESSES = None if cpu_count is None else max(cpu_count - 1, 1)
@@ -40,7 +38,6 @@ class AWSInfoRetriever:
     def __init__(
         self,
         reg: Optional[str] = None,
-        logger: Logger = EmptyLogger(),
         inst_ty_filter: List[Dict] = FI,
         product_description: List[str] = PD,
     ):
@@ -48,12 +45,11 @@ class AWSInfoRetriever:
         Initializes a new instance of the AWSInfoRetriever class.
 
         Parameters:
-        - logger: A logger object for logging messages.
+        - : A  object for logging messages.
         - reg: A string representing the region name.
         - inst_ty_filter: A list of filters to apply when describing instance types.
         """
         try:
-            self.log = logger
             self.ec2 = (
                 boto3.client("ec2", region_name=reg) if reg else boto3.client("ec2")
             )
@@ -64,10 +60,7 @@ class AWSInfoRetriever:
             self.__instance_types = []
 
         except botocore.exceptions.NoRegionError as e:
-            print(
-                f"Region '{reg}' is not available. Please choose a different region.",
-                exc_info=True,
-            )
+            print(f"Region '{reg}' is not available. Please choose a different region.")
             raise e
 
     @property
@@ -95,8 +88,7 @@ class AWSInfoRetriever:
                     describe_args["NextToken"] = response["NextToken"]
             except botocore.exceptions.ClientError as e:
                 print(
-                    f"An error occurred while getting availability zones for region '{self.region}': {e.response['Error']['Message']}",
-                    exc_info=True,
+                    f"An error occurred while getting availability zones for region '{self.region}': {e.response['Error']['Message']}"
                 )
                 return []
 
@@ -123,14 +115,15 @@ class AWSInfoRetriever:
                     describe_args["NextToken"] = response["NextToken"]
             except botocore.exceptions.ClientError as e:
                 print(
-                    f"An error occurred while getting instance types for region '{self.region}': {e.response['Error']['Message']}",
-                    exc_info=True,
+                    f"An error occurred while getting instance types for region '{self.region}': {e.response['Error']['Message']}"
                 )
                 return []
 
         return self.__instance_types
 
-    async def infer_instance_types(self, vcpu: int, mem_per_cpu: int, compute_optimized: bool=False) -> list:
+    async def infer_instance_types(
+        self, vcpu: int, mem_per_cpu: int, compute_optimized: bool = False
+    ) -> list:
         """
         Infers AWS EC2 instance types based on the specified CPU and memory requirements.
         Will take the maximum of total_mem and vcpu*mem_per_cpu to determine the memory requirement.
@@ -152,7 +145,8 @@ class AWSInfoRetriever:
                     "MemoryGiBPerVCpu": {"Min": mem_per_cpu},
                 },
             }
-            if compute_optimized: describe_args["InstanceRequirements"]["AllowedInstanceTypes"] = ["c*"]
+            if compute_optimized:
+                describe_args["InstanceRequirements"]["AllowedInstanceTypes"] = ["c*"]
 
             instance_types = []
             while True:
@@ -198,8 +192,7 @@ class AWSInfoRetriever:
             )
         except botocore.exceptions.ClientError as e:
             print(
-                f"An error occurred while getting spot prices for region '{self.region}': {e.response['Error']['Message']}",
-                exc_info=True,
+                f"An error occurred while getting spot prices for region '{self.region}': {e.response['Error']['Message']}"
             )
             return [], 0
 
@@ -254,8 +247,7 @@ class AWSInfoRetriever:
 
         except Exception as e:
             print(
-                f"An error occurred while getting missing spot prices for region '{self.region}': {e}",
-                exc_info=True,
+                f"An error occurred while getting missing spot prices for region '{self.region}': {e}"
             )
             return []
 
@@ -344,15 +336,13 @@ class AWSInfoRetriever:
         else:
             return None
 
-    def get_on_demand_prices(
-        self, regions: Optional[List[str]], logger: Logger
-    ) -> list:
+    def get_on_demand_prices(self, regions: Optional[List[str]]) -> list:
         """
         Retrieves the on-demand prices for compute instances in the specified regions.
 
         Args:
         - regions (Optional[List[str]]): A list of regions to retrieve prices for. If not provided, prices will be retrieved for all regions.
-        - logger (Logger): The logger object to log messages.
+        -  (): The  object to log messages.
 
         Returns:
         - list: A list of tuples containing the region code, instance type, operating system, and price per unit for the lowest-priced compute instances.
@@ -361,7 +351,7 @@ class AWSInfoRetriever:
         if not regions:
             regions = self.regions
 
-        file_names = self.__get_on_demand_files(regions, logger)
+        file_names = self.__get_on_demand_files(regions)
         print(f"Files: {file_names}")
         result_list = []
         for file in file_names:
@@ -395,12 +385,14 @@ class AWSInfoRetriever:
         return result_list
 
     @staticmethod
-    def __get_on_demand_files(regions: List[str], logger: Logger) -> List[str]:
+    def __get_on_demand_files(regions: List[str]) -> List[str]:
         client = boto3.client("pricing", region_name="us-east-1")
         paginator = client.get_paginator("list_price_lists")
 
         response_iterator = paginator.paginate(
-            ServiceCode="AmazonEC2", EffectiveDate=datetime.now(tz=timezone.utc), CurrencyCode="USD"
+            ServiceCode="AmazonEC2",
+            EffectiveDate=datetime.now(tz=timezone.utc),
+            CurrencyCode="USD",
         )
 
         price_lists_data = []  # Create a list to store the data
@@ -423,7 +415,6 @@ class AWSInfoRetriever:
             if region in regions:
                 urls.append(response["Url"])
 
-
         if NUM_PROCESSES is None:
             num_proc = 1
         else:
@@ -434,4 +425,3 @@ class AWSInfoRetriever:
             file_paths = pool.starmap(download_file, [(url, temp_dir) for url in urls])
 
         return file_paths
-

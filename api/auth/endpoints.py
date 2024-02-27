@@ -5,7 +5,6 @@ from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuthError
 
 from database import AsyncAppStorage
-from log import get_logger
 
 from core.exceptions import (
     DATABASE_EXCEPTION,
@@ -17,7 +16,7 @@ from models.auth import UserToken
 from auth.jwt import create_token_response, decode_token, read_payload
 from auth.config import oauth
 
-logger = get_logger()
+
 auth_app = FastAPI()
 
 
@@ -57,7 +56,7 @@ async def validate(request: Request, state: str):
         user_email = token["userinfo"]["email"]
 
     try:
-        storage = AsyncAppStorage(logger=logger)
+        storage = AsyncAppStorage()
         user = await storage.get_user(user_email)
         if user is None or user is False:
             print("User not found")
@@ -94,7 +93,7 @@ async def refresh(request: Request):
         raise CREDENTIALS_EXCEPTION
 
     try:
-        storage = AsyncAppStorage(logger=logger)
+        storage = AsyncAppStorage()
         user = await storage.get_user_by_id(user_id)
         if user is None or user is False:
             raise NON_VALID_USER_EXCEPTION

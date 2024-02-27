@@ -2,24 +2,18 @@ from typing import Dict, List, Optional, Tuple
 import concurrent.futures
 from collections import defaultdict
 from datetime import datetime, timedelta
-from logging import Logger
 import psycopg2.pool
 import os
 
 from ..interfaces import AbstractSpotStorage
 from .database_manager import Psycopg2DatabaseManager
-from log import EmptyLogger
 
 
 class SyncSpotStorage(AbstractSpotStorage):
-    def __init__(self, logger: Logger = EmptyLogger()) -> None:
+    def __init__(self) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
-
-        Parameters:
-        - logger: An instance of a logger object to use for logging.
         """
-        self.log = logger
         self.sql_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sql")
 
     def get_last_price(self):
@@ -142,7 +136,9 @@ class SyncSpotStorage(AbstractSpotStorage):
         cursor = connection.cursor()
 
         try:
-            query = "SELECT * FROM on_demand_prices WHERE 1=1"  # Start with a valid SQL query.
+            query = (
+                "SELECT * FROM on_demand_prices WHERE 1=1"
+            )  # Start with a valid SQL query.
             # Check each parameter and add corresponding conditions to the query.
             if region:
                 query += f" AND region = '{region}'"
@@ -437,7 +433,7 @@ class SyncSpotStorage(AbstractSpotStorage):
 
     def insert_spot_prices(self, region: str, spot_array: List[Tuple]) -> int:
         if not spot_array:
-            print(f'Insertion. {region} - no prices')
+            print(f"Insertion. {region} - no prices")
             return 0
 
         connection = Psycopg2DatabaseManager.get_connection()
@@ -462,7 +458,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             return total_rows
 
         except (psycopg2.Error, Exception) as e:
-            print(f"Error in insert_spot_prices: {e}", exc_info=True)
+            print(f"Error in insert_spot_prices: {e}")
             (
                 connection.rollback()
                 if not connection.closed
@@ -666,4 +662,4 @@ class SyncSpotStorage(AbstractSpotStorage):
             return overview
 
         except Exception as e:
-            print(f"Error in overview: {e}", exc_info=True)
+            print(f"Error in overview: {e}")

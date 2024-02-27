@@ -2,35 +2,48 @@ import os
 import psycopg2.pool
 from dotenv import load_dotenv
 
-from log import get_logger
 from ..interfaces import AbstractDatabaseManager
+
+MIN_CONNECTIONS = 5
+MAX_CONNECTIONS = 35
 
 
 class Psycopg2DatabaseManager(AbstractDatabaseManager):
     _pool = None
-    logger = get_logger()
+    _pooled = None
 
     @classmethod
-    def initialize(cls):
-        if cls._pool is not None:
-            return
+    def initialize(cls, pool=True):
+        cls._pooled = pool
         try:
             # Access environment variables
             load_dotenv()
-            host = str(os.getenv("DB_HOST"))
-            user = str(os.getenv("DB_USER"))
-            password = str(os.getenv("DB_PASSWORD"))
-            dbname = str(os.getenv("DB_NAME"))
-            port = str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432
-            cls._pool = psycopg2.pool.ThreadedConnectionPool(
-                5, 35, host=host, user=user, password=password, dbname=dbname, port=port
-            )
-            cls.setup_model()
-            cls.logger.debug(f"DatabaseManager initialized. {cls._pool}")
-
+            cls._db_params = {
+                "host": str(os.getenv("DB_HOST")),
+                "user": str(os.getenv("DB_USER")),
+                "password": str(os.getenv("DB_PASSWORD")),
+                "database": str(os.getenv("DB_NAME")),
+                "port": str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432,
+            }
         except Exception as e:
-            print(f"Error initializing database: {e}")
+            print(f"Error loading enviroment variables: {e}")
             raise e
+        if pool:
+            try:
+                cls._pool = psycopg2.pool.ThreadedConnectionPool(
+                    MIN_CONNECTIONS,
+                    MAX_CONNECTIONS,
+                    connect_timeout=10,
+                    **cls._db_params,
+                )
+                print(f"DatabaseManager initialized. {cls._pool}")
+            except psycopg2.OperationalError as e:
+                print(f"Operational error: {e}")
+                raise e
+            except Exception as e:
+                print(f"Error creating pool: {e}")
+                raise e
+        # cls.setup_model()
 
     @classmethod
     def setup_model(cls):
@@ -41,8 +54,6 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             init_dir = os.path.join(
                 os.path.dirname(os.path.dirname(__file__)), "sql/init"
             )
-
-            # schema files
             schema_files = [
                 os.path.join(init_dir, f)
                 for f in os.listdir(init_dir)
@@ -64,20 +75,26 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
 
     @classmethod
     def release_connection(cls, connection):
-        if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
-            raise Exception("DatabaseManager not initialized.")
-        cls._pool.putconn(connection)
-        cls.logger.debug(f"Connection released.")
+        if cls._pooled:
+            if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
+                raise Exception("DatabaseManager not initialized.")
+            cls._pool.putconn(connection)
+        else:
+            connection.close()
 
     @classmethod
     def get_connection(cls):
-        if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
-            raise Exception("DatabaseManager not initialized.")
-        connection = cls._pool.getconn()
+        if cls._pooled:
+            if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
+                raise Exception("DatabaseManager not initialized.")
+            connection = cls._pool.getconn()
+        else:
+            connection = psycopg2.connect(**cls._db_params)
         return connection
 
     @classmethod
     def close(cls):
-        if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
-            raise Exception("DatabaseManager not initialized.")
-        cls._pool.closeall()
+        if cls._pooled:
+            if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
+                raise Exception("DatabaseManager not initialized.")
+            cls._pool.closeall()

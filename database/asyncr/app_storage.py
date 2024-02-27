@@ -1,12 +1,8 @@
 from typing import Dict, List, Optional, Tuple
-from log import EmptyLogger
 from database import AsyncpgDatabaseManager, AbstractAppStorage
 
 
 class AsyncAppStorage(AbstractAppStorage):
-    def __init__(self, logger=EmptyLogger()) -> None:
-        self.log = logger
-
     ########################### TASK ###########################
     async def new_task(
         self, user_id: str, task: str, ip: str, task_id: Optional[str] = None

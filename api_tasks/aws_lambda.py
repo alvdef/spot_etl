@@ -1,14 +1,11 @@
 import json
 import os
 from typing import Optional
-from logging import Logger
 import boto3
 
-from log import EmptyLogger
 
-
-def get_task_manager(logger: Optional[Logger] = None) -> "LambdaTaskManager":
-    return LambdaTaskManager() if logger is None else LambdaTaskManager(logger)
+def get_task_manager() -> "LambdaTaskManager":
+    return LambdaTaskManager()
 
 
 def get_function(task: str) -> str:
@@ -28,8 +25,7 @@ def get_function(task: str) -> str:
 
 
 class LambdaTaskManager:
-    def __init__(self, logger: Logger = EmptyLogger()):
-        self.log = logger
+    def __init__(self):
         self.lambda_client = boto3.client("lambda")
 
     def submit_task(self, task: str, *args) -> str:

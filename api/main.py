@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 from mangum import Mangum
 
 from database import AsyncpgDatabaseManager
-from log import get_logger
 
 from routers import get_spot, get_ondemand, task, get_aws
 from core.dependencies import data_role
@@ -16,9 +15,9 @@ from auth.endpoints import auth_app
 service_start = None
 task_manager = None
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger = get_logger()
     service_start = datetime.utcnow()
     load_dotenv()
     await AsyncpgDatabaseManager.initialize(pool=False)
@@ -53,5 +52,6 @@ async def hello_world():
 @app.get("/status")
 async def status(roles: List[str] = Depends(data_role)):
     return {"serviceRunningSince": service_start}
+
 
 handler = Mangum(app)

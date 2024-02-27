@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import os
 from api.auth.jwt import create_token_response
 

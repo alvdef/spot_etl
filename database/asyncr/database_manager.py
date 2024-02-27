@@ -4,13 +4,11 @@ from dotenv import load_dotenv
 import asyncpg
 
 from ..interfaces import AbstractDatabaseManager
-from log import get_logger
 
 TIMEOUT_CLOSE = 2
 
 
 class AsyncpgDatabaseManager(AbstractDatabaseManager):
-    logger = get_logger()
     _pool = None
     _pooled = None
 
@@ -32,7 +30,9 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
 
         if pool:
             try:
-                cls._pool = await asyncpg.create_pool(**cls._db_params, min_size=2, max_size=6)
+                cls._pool = await asyncpg.create_pool(
+                    **cls._db_params, min_size=2, max_size=6
+                )
                 print(f"DatabaseManager initialized. {cls._pool}")
 
             except ConnectionRefusedError as e:
@@ -83,14 +83,14 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
             if not isinstance(cls._pool, asyncpg.pool.Pool):
                 raise Exception("DatabaseManager not initialized.")
             await cls._pool.release(connection)
-        
+
         else:
             print(f"Closing connection: {connection}")
-            await connection.close()                    
+            await connection.close()
 
     @classmethod
     async def close(cls):
-        if cls._pooled:        
+        if cls._pooled:
             if not isinstance(cls._pool, asyncpg.pool.Pool):
                 raise Exception("DatabaseManager not initialized.")
             try:

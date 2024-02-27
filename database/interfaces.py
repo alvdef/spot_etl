@@ -1,19 +1,17 @@
 from typing import Dict, List, Optional, Tuple, Union
 from abc import abstractmethod, ABC
-from logging import Logger
 
 from numpy import double
-from log import EmptyLogger
 from datetime import datetime
 
 
 class AbstractSpotStorage(ABC):
-    def __init__(self, logger=EmptyLogger()) -> None:
+    def __init__(self) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
 
         Parameters:
-        - logger: An instance of a logger object to use for logging.
+        - : An instance of a  object to use for logging.
         """
         pass
 
@@ -155,7 +153,7 @@ class AbstractSpotStorage(ABC):
         pass
 
     @abstractmethod
-    def get_region_av_zones(self, region: str) -> List[str]:
+    def get_av_zones(self, region: str) -> List[str]:
         """Retrieves a list of availability zones for which there are prices in the database for the given region.
 
         Args:
@@ -397,12 +395,12 @@ class AbstractSpotStorage(ABC):
 
 class AbstractAppStorage(ABC):
     @abstractmethod
-    def __init__(self, logger: Logger = EmptyLogger()) -> None:
+    def __init__(self) -> None:
         """
         Initializes a new postgres connection object with the given connection parameters.
 
         Parameters:
-        - logger: An instance of a logger object to use for logging.
+        - : An instance of a  object to use for logging.
         """
         pass
 

@@ -3,14 +3,13 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 
 from database import AsyncSpotStorage
-from log import get_logger
 
 from core.dependencies import data_role
 from core.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 from core.utils import format_data_for_graphing
 from models.info import SpotPriceResponse
 
-logger = get_logger()
+
 router = APIRouter(
     prefix="/spot",
     tags=["prices"],
@@ -42,7 +41,7 @@ async def get_spot_prices(
     price_timestamp = (price_start, price_end)
     retrieval_timestamp = (retrieval_start, retrieval_end)
     try:
-        storage = AsyncSpotStorage(logger)
+        storage = AsyncSpotStorage()
         prices = await storage.get_spot_prices(
             ids=ids,
             regions=regions,
@@ -87,7 +86,7 @@ async def get_spot_prices(
 @router.get("/lastretrieval", response_model=SpotPriceResponse)
 async def get_lastretrieval():
     try:
-        storage = AsyncSpotStorage(logger)
+        storage = AsyncSpotStorage()
         price = await storage.get_last_price()
 
         if not price:
@@ -113,7 +112,7 @@ async def get_lastretrieval():
 @router.get("/availabilityzone", response_model=Dict[str, List[str]])
 async def get_availabilityzone() -> Dict[str, List[str]]:
     try:
-        storage = AsyncSpotStorage(logger)
+        storage = AsyncSpotStorage()
         spot_azs = await storage.get_all_av_zones()
 
         return spot_azs
@@ -131,7 +130,7 @@ async def get_attributes(
     )
 ):
     try:
-        storage = AsyncSpotStorage(logger)
+        storage = AsyncSpotStorage()
         if not extended:
             response = await storage.attributes_general(spot=True)
         else:
@@ -147,10 +146,10 @@ async def get_attributes(
 @router.get("/overview")
 async def overview():
     try:
-        storage = AsyncSpotStorage(logger)
+        storage = AsyncSpotStorage()
         res = await storage.overview(spot=True)
         return res
 
     except Exception as e:
-        print(e, exc_info=True)
+        print(e)
         raise INTERNAL_SERVER_EXCEPTION

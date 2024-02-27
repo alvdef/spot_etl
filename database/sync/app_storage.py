@@ -1,21 +1,11 @@
 from typing import List, Optional, Tuple
 import psycopg2.pool
 
-from log import EmptyLogger
 from .database_manager import Psycopg2DatabaseManager
 from ..interfaces import AbstractAppStorage
 
 
 class SyncAppStorage(AbstractAppStorage):
-    def __init__(self, logger=EmptyLogger()) -> None:
-        """
-        Initializes a new postgres connection object with the given connection parameters.
-
-        Parameters:
-        - logger: An instance of a logger object to use for logging.
-        """
-        self.log = logger
-
     ########################### TASK ###########################
     def new_task(self, user_id: str, task: str, ip: str) -> Optional[str]:
         connection = Psycopg2DatabaseManager.get_connection()

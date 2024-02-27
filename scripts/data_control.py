@@ -1,7 +1,6 @@
 from typing import Dict, List, Optional, Set, Tuple, Union
 import concurrent.futures
 import argparse
-from logging import Logger
 import os
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
@@ -9,7 +8,7 @@ import pytz
 
 from data_collection import aws_data
 from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
-from log import EmptyLogger, get_logger
+from scripts.script_utils import handle_dates
 
 
 def infer_missing_spot_prices(
@@ -51,11 +50,11 @@ def infer_missing_spot_prices(
 
 
 def region_retrieval_missing_spot(
-    region: str, timestamp: datetime, logger: Logger = EmptyLogger()
+    region: str, timestamp: datetime
 ) -> Tuple[str, List, List, Dict]:
     try:
-        storage = SyncSpotStorage(logger)
-        ec2_reg = aws_data.AWSInfoRetriever(region, logger)
+        storage = SyncSpotStorage()
+        ec2_reg = aws_data.AWSInfoRetriever(region)
 
         records = storage.get_spot_prices(
             regions=[region],
@@ -72,9 +71,7 @@ def region_retrieval_missing_spot(
             ec2_reg.product_description,
         )
 
-        print(
-            f"Fetching data for {len(missing_prices)} missing tuples for {region}"
-        )
+        print(f"Fetching data for {len(missing_prices)} missing tuples for {region}")
         spot_prices = ec2_reg.get_spot_prices(list(missing_prices), timestamp)
 
         if spot_prices:
@@ -109,9 +106,7 @@ def region_retrieval_missing_spot(
         return region, spot_prices, non_existent, stats
 
     except Exception as e:
-        print(
-            f"Error in region_retrieval_missing_spot ({region}): {e}", exc_info=True
-        )
+        print(f"Error in region_retrieval_missing_spot ({region}): {e}")
         return (
             region,
             [],
@@ -127,85 +122,57 @@ def region_retrieval_missing_spot(
 
 
 def main(
-    task_id: str,
     start_time: Union[datetime, bool],
     end_time: Union[datetime, bool],
-    on_demand: bool = False,
-    storage: Optional[AbstractSpotStorage] = None,
+    task_id: str = "",
 ) -> Union[str, bool]:
-    logger = get_logger(__name__, task_id)
     print(f"Starting execution at {datetime.now(tz=timezone.utc)} for {task_id}")
-
-    if isinstance(start_time, bool):
-        start_time = datetime.now(tz=timezone.utc).replace(
-            minute=0, second=0, microsecond=0
-        ) - timedelta(hours=2)
-
-    if isinstance(end_time, bool):
-        end_time = datetime.now(tz=timezone.utc).replace(
-            minute=0, second=0, microsecond=0
-        ) - timedelta(hours=1)
-
-    if start_time and isinstance(start_time, datetime):
-        start_time = start_time.replace(minute=0, second=0, microsecond=0)
-
-    if end_time and isinstance(end_time, datetime):
-        end_time = end_time.replace(minute=0, second=0, microsecond=0)
-
-    if not storage:
-        storage = SyncSpotStorage(logger)
+    start_time, end_time = handle_dates(start_time, end_time)
 
     try:
         Psycopg2DatabaseManager().initialize()
-        msg = ""
-        if on_demand:
-            regions = storage.get_regions(spot=False)
-            print(f"Got the following on demand regions: {regions}")
-            raise Exception("On demand completer not implemented.")
+        storage = SyncSpotStorage()
 
-        else:
-            regions = storage.get_regions(spot=True)
-            print(f"Got the following spot regions: {regions}")
+        regions = storage.get_regions(spot=True)
+        print(f"Got the following spot regions: {regions}")
 
-            load_dotenv()
-            tz = pytz.timezone(str(os.getenv("TIMEZONE")))
-            start_time = tz.localize(start_time)
-            end_time = tz.localize(end_time)
-            print(f"Completing spot prices from {start_time} to {end_time}")
+        load_dotenv()
+        tz = pytz.timezone(str(os.getenv("TIMEZONE")))
+        start_time = tz.localize(start_time)
+        end_time = tz.localize(end_time)
+        print(f"Completing spot prices from {start_time} to {end_time}")
 
-            new_prices = 0
-            non_existent_prices = 0
-            with concurrent.futures.ThreadPoolExecutor() as exec:
-                futures = [
-                    exec.submit(
-                        region_retrieval_missing_spot, region, start_time, logger
-                    )
-                    for region in regions
-                ]
+        new_prices = 0
+        non_existent_prices = 0
+        with concurrent.futures.ThreadPoolExecutor() as exec:
+            futures = [
+                exec.submit(region_retrieval_missing_spot, region, start_time)
+                for region in regions
+            ]
 
-            for future in concurrent.futures.as_completed(futures):
-                region, spot_prices, non_existent, stats = future.result()
-                print(f"Got spot and missing prices from {region}")
-                print(spot_prices)
-                print(non_existent)
-                print(stats)
-                print("\n\n")
-                # new_prices += storage.insert_spot_prices(region, spot_prices)
-                # non_existent_prices += storage.insert_non_existent_prices(
-                #     non_existent, True
-                # )
-                # storage.insert_non_existent_prices_log(
-                #     task_id=task_id,
-                #     region=region,
-                #     stats=stats,
-                #     start_time=start_time,
-                #     spot=True,
-                # )
+        for future in concurrent.futures.as_completed(futures):
+            region, spot_prices, non_existent, stats = future.result()
+            print(f"Got spot and missing prices from {region}")
+            print(spot_prices)
+            print(non_existent)
+            print(stats)
+            print("\n\n")
+            # new_prices += storage.insert_spot_prices(region, spot_prices)
+            # non_existent_prices += storage.insert_non_existent_prices(
+            #     non_existent, True
+            # )
+            # storage.insert_non_existent_prices_log(
+            #     task_id=task_id,
+            #     region=region,
+            #     stats=stats,
+            #     start_time=start_time,
+            #     spot=True,
+            # )
 
             print(f"Retrieved {new_prices} missing prices ({start_time})")
             # total_prices = 0
             # if new_prices != 0:
-            #     total_prices = complete_data(storage, start_time, end_time, logger)
+            #     total_prices = complete_data(storage, start_time, end_time, )
 
             msg = (
                 f"For {len(regions)} regions, retrieved {new_prices} missing prices ({start_time}). "
@@ -216,12 +183,11 @@ def main(
         return msg
 
     except Exception as e:
-        print(f"Error on main: {e}", exc_info=True)
+        print(f"Error on main: {e}")
         return False
 
 
 if __name__ == "__main__":
-    logger = get_logger()
     print(f"Starting execution at {datetime.now(tz=timezone.utc)}")
 
     parser = argparse.ArgumentParser()
@@ -234,22 +200,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH"
     )
-    parser.add_argument(
-        "-l", "--local", type=str, help="check local storage instead of database"
-    )
-    parser.add_argument(
-        "-od",
-        "--ondemand",
-        type=bool,
-        default=False,
-        help="retreives on demand prices instead",
-    )
     args = parser.parse_args()
-
-    # if args.local:
-    #     storage = local.LocalStorage(args.local, logger)
-    # else:
-    storage = SyncSpotStorage(logger)
 
     if not args.start and args.end:
         print("Start time must be provided if end time is provided")
@@ -264,7 +215,7 @@ if __name__ == "__main__":
 
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
 
-    if not main("control", start_time, end_time, args.ondemand, storage):
+    if not main(start_time, end_time):
         # main returned False -> something went wrong
         exit(1)
 
