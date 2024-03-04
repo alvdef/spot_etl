@@ -1,13 +1,92 @@
 import argparse
+from collections import defaultdict
 import json
 from typing import Any, Dict, Tuple, Union
 import concurrent.futures
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pandas import date_range
+import pytz
 
 from data_collection import AWSInfoRetriever
 from database import Psycopg2DatabaseManager, SyncSpotStorage
+from database.interfaces import AbstractSpotStorage
 from scripts.script_utils import handle_dates
+
+
+
+def complete_data(
+    storage: AbstractSpotStorage, start_time: datetime, end_time: datetime
+):
+    try:
+        timestamps = [
+            timestamp.astimezone(pytz.utc)
+            for timestamp in date_range(start=start_time, end=end_time, freq="h")
+        ]
+        print(
+            f"Complete. {timestamps[0]} -- {timestamps[-1]}. Total: {len(timestamps)}"
+        )
+
+        # 1. Obtenemos precios de la hora anterior
+        # 2. Los ordenamos por fecha
+        # 3. Obtenemos las combinaciones de precios. Una por combinacion (la de mayor fecha al estar ordenada la lista)
+        prev_all = storage.get_spot_prices(
+            retrieval_timestamp=(start_time - timedelta(hours=1), start_time)
+        )
+        prev_all.sort(key=lambda x: x[6])
+
+        prev_id_comb = {tuple(price[1:5]): price[0] for price in prev_all}
+        print(
+            f"Completer: Previous prices (total: {len(prev_all)} - combos: {len(prev_id_comb)})"
+        )
+
+        for timestamp in timestamps:
+            # 1. Obtenemos precios de la hora actual. Si no hay precios, no hay nada que hacer y salimos
+            # 2. Los ordenamos por fecha. El append se hace en orden de fecha
+            last_all = storage.get_spot_price_curation(timestamp)
+            if not last_all:
+                print(f"Completer: S {timestamp} - No new prices. Returning")
+                continue
+
+            last_all.sort(key=lambda x: x[5])
+            print(
+                f"Completer: S {timestamp} {len(last_all)} new prices - {len(prev_id_comb)} prev combos"
+            )
+
+            # Diccionario de listas de ids por combinacion de precios (ordenados por fecha). Nuevo para cada
+            # timestamp
+            last_id_comb = defaultdict(list)
+            for price in last_all:
+                last_id_comb[tuple(price[1:5])].append(price[0])
+
+            num_combos_ret = len(last_id_comb.keys())
+
+            # Añadimos el id de las combinaciones de precios (claves) que no esten en last_id_comb. Solo un id.
+            last_id_comb.update(
+                {
+                    comb: [id]
+                    for comb, id in prev_id_comb.items()
+                    if comb not in last_id_comb
+                }
+            )
+
+            num_combos_tot = len(last_id_comb.keys())
+            num_tot_prices = sum([len(id) for id in last_id_comb.values()])
+
+            combined_ids = [id for sublist in last_id_comb.values() for id in sublist]
+            num_insert = storage.insert_curated_ids(combined_ids, timestamp)
+
+            print(
+                f"Completer: F {timestamp} - {num_combos_ret} combos retrieved - {num_combos_tot} combos total\n"
+                f"{num_tot_prices} prices total - {num_insert} inserted\n"
+            )
+            # Filtramos last_id_comb para quedarnos con la combinacion de mayor fecha (la ultima en la lista)
+            prev_id_comb = {comb: id[-1] for comb, id in last_id_comb.items()}
+
+        return True
+
+    except Exception as e:
+        print(f"An error occurred in complete_data: {e}")
+        return False
 
 
 def region_retrieval_spot(
@@ -33,7 +112,7 @@ def region_retrieval_spot(
             get_spot_prices_hour, num = ec2_reg.get_spot_prices_hour(hour)
             num_prices += num
             inserted_prices = storage.insert_spot_prices(region, get_spot_prices_hour)
-            print(f"{region} -- {inserted_prices} inserted. {num_prices} retrieved.")
+            print(f"{hour.strftime()}   {region} -- {inserted_prices} inserted. {num} retrieved.")
 
         stats = {
             "region": region,
@@ -64,17 +143,17 @@ def main(
     Returns:
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
-
     print(f"Starting at {datetime.now(tz=timezone.utc)} for {task_id}")
-    start_time, end_time = handle_dates(start_time, end_time)
-
-    if start_time >= end_time:
-        print("Start time is greater than end time")
-        return False
-
     try:
         Psycopg2DatabaseManager.initialize()
         storage = SyncSpotStorage()
+        
+        start_time = storage.get_last_retrieval_timestamp() if not start_time else start_time
+        start_time, end_time = handle_dates(start_time, end_time)
+
+        if start_time >= end_time:
+            print("Start time is greater than end time")
+            return False
         ec2_info = AWSInfoRetriever()
 
         regions = ec2_info.regions
@@ -100,6 +179,8 @@ def main(
 
             print(f"No prices {no_prices}")
 
+        total_prices = complete_data(storage, start_time, end_time)
+        
         print(
             f"Retrieval finish. {len(regions)} regions -- {new_prices} prices -- {start_time} - {end_time}. "
         )

@@ -172,7 +172,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             attribute="product_description", spot=spot, region=region
         )
 
-    def get_region_av_zones(self, region: str):
+    def get_av_zones(self, region: str):
         return self.__get_distinct_values(attribute="av_zone", spot=True, region=region)
 
     async def get_all_av_zones(self) -> Dict[str, List[str]]:
@@ -217,7 +217,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
             "instance_type": [],
         }
         if spot:
-            overview["az"] += await self.get_region_av_zones(region=region)
+            overview["az"] += await self.get_av_zones(region=region)
 
         overview["num_prices"] = await self.get_num_prices(spot=spot, region=region)
         overview["product_description"] = await self.get_product_descriptions(

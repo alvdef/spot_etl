@@ -32,6 +32,23 @@ class SyncSpotStorage(AbstractSpotStorage):
         except (psycopg2.Error, Exception) as e:
             print(f"Error in get_last_price: {e}")
             return None
+        
+    def get_last_retrieval_timestamp(self):
+        connection = Psycopg2DatabaseManager.get_connection()
+        cursor = connection.cursor()
+
+        try:
+            query = f"SELECT retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
+
+            cursor.execute(query)
+            result = cursor.fetchone()
+
+            cursor.close()
+            return result[0]
+
+        except (psycopg2.Error, Exception) as e:
+            print(f"Error in get_last_retrieval_timestamp: {e}")
+            return None
 
     def get_spot_prices(
         self,
@@ -239,7 +256,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
 
-    def get_region_av_zones(self, region: str) -> List[str]:
+    def get_av_zones(self, region: str) -> List[str]:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
