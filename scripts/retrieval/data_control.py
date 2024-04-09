@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 import pytz
 
-from data_collection import aws_data
+from aws import aws_data
 from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
 from scripts.script_utils import handle_dates
 

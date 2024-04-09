@@ -4,7 +4,7 @@ import argparse
 from datetime import datetime, timezone
 import numpy as np
 
-from data_collection import AWSInfoRetriever
+from aws import AWSInfoRetriever
 from database import Psycopg2DatabaseManager, SyncSpotStorage
 from scripts.script_utils import handle_dates, group_data
 

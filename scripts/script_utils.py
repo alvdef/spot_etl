@@ -6,7 +6,7 @@ from typing import List, Optional, Union
 def handle_dates(
     start_time: Union[datetime, bool],
     end_time: Union[datetime, bool],
-    timedelta_hours: Optional[int] = 0,
+    timedelta_hours: int = 0,
 ):
     if isinstance(start_time, bool):
         start_time = datetime.now(tz=timezone.utc) - timedelta(

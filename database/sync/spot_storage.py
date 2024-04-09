@@ -603,7 +603,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             "instance_type": [],
         }
         if spot:
-            overview["az"] += self.get_region_av_zones(region)
+            overview["az"] += self.get_av_zones(region)
 
         overview["num_prices"] = self.get_num_prices(spot=spot, region=region)
         overview["product_description"] = self.get_product_descriptions(
@@ -621,7 +621,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             futures = []
             with concurrent.futures.ThreadPoolExecutor() as exec:
                 for region in regions:
-                    pg = SyncSpotStorage(self.log)
+                    pg = SyncSpotStorage()
                     futures.append(
                         exec.submit(pg.attributes_one_region, region, spot=spot)
                     )

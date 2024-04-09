@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from data_collection import AWSInfoRetriever
+from aws import AWSInfoRetriever
 
 from core.dependencies import data_role
 from core.exceptions import INTERNAL_SERVER_EXCEPTION

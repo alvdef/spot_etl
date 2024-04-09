@@ -21,7 +21,7 @@ class AWSInfoRetriever:
     - ec2: A boto3 EC2 client object.
     - region: A string representing the region name.
     - availability_zones: A list of strings representing the availability zones in the region.
-    - inst_ty_filter: A list of filters to apply when describing instance types.
+    - instance_types_filter: A list of filters to apply when describing instance types.
     - product_description: A list of strings representing the product descriptions (operating systems) to use when describing spot prices.
     """
 
@@ -37,30 +37,29 @@ class AWSInfoRetriever:
 
     def __init__(
         self,
-        reg: Optional[str] = None,
-        inst_ty_filter: List[Dict] = FI,
+        region: Optional[str] = None,
+        instance_types_filter: List[Dict] = FI,
         product_description: List[str] = PD,
     ):
         """
         Initializes a new instance of the AWSInfoRetriever class.
 
         Parameters:
-        - : A  object for logging messages.
-        - reg: A string representing the region name.
-        - inst_ty_filter: A list of filters to apply when describing instance types.
+        - region: A string representing the region name.
+        - instance_types_filter: A list of filters to apply when describing instance types.
         """
         try:
             self.ec2 = (
-                boto3.client("ec2", region_name=reg) if reg else boto3.client("ec2")
+                boto3.client("ec2", region_name=region) if region else boto3.client("ec2")
             )
-            self.region = reg if reg else self.ec2.meta.region_name
+            self.region = region if region else self.ec2.meta.region_name
             self.product_description = product_description
-            self.__inst_ty_filter = inst_ty_filter
+            self.__instance_types_filter = instance_types_filter
             self.__availability_zones = []
             self.__instance_types = []
 
         except botocore.exceptions.NoRegionError as e:
-            print(f"Region '{reg}' is not available. Please choose a different region.")
+            print(f"Region '{region}' is not available. Please choose a different region.")
             raise e
 
     @property
@@ -102,7 +101,7 @@ class AWSInfoRetriever:
         if not self.__instance_types:
             self.__instance_types = list()
             describe_args = (
-                {} if not self.__inst_ty_filter else {"Filters": self.__inst_ty_filter}
+                {} if not self.__instance_types_filter else {"Filters": self.__instance_types_filter}
             )
             try:
                 while True:

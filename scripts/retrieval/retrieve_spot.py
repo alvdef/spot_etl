@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pandas import date_range
 import pytz
 
-from data_collection import AWSInfoRetriever
+from aws import AWSInfoRetriever
 from database import Psycopg2DatabaseManager, SyncSpotStorage
 from database.interfaces import AbstractSpotStorage
 from scripts.script_utils import handle_dates
@@ -195,7 +195,6 @@ def lambda_handler(event, context):
     task_id = event.get("id", "default")
     start = event.get("start_time", False)
     end = event.get("end_time", False)
-    on_demand = event.get("on_demand", False)
 
     start_time = (
         datetime.strptime(start, "%Y-%m-%d-%H").astimezone(timezone.utc)
@@ -206,7 +205,7 @@ def lambda_handler(event, context):
         datetime.strptime(end, "%Y-%m-%d-%H").astimezone(timezone.utc) if end else False
     )
 
-    result = main(task_id, start_time, end_time, on_demand)
+    result = main(task_id, start_time, end_time)
 
     if result == True:
         return {
