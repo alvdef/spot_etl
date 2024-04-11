@@ -9,3 +9,7 @@ class InvalidParameterValueError(Exception):
 class MaxQuotaError(Exception):
     def __init__(self, message):
         super().__init__(message)
+
+class InsufficientInstanceCapacityError(Exception):
+    def __init__(self, message):
+        super().__init__(message)

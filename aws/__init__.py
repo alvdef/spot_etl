@@ -1,3 +1,3 @@
 from .info_retriever import AWSInfoRetriever
 from .action_executor import AWSActionExecutor
-from .exceptions import UnfulfillableCapacityError
+from .exceptions import UnfulfillableCapacityError, InvalidParameterValueError, MaxQuotaError, InsufficientInstanceCapacityError
