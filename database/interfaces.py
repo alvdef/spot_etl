@@ -1,24 +1,14 @@
 from typing import Dict, List, Optional, Tuple, Union
 from abc import abstractmethod, ABC
 
-from numpy import double
 from datetime import datetime
 
 
 class AbstractSpotStorage(ABC):
-    def __init__(self) -> None:
-        """
-        Initializes a new postgres connection object with the given connection parameters.
-
-        Parameters:
-        - : An instance of a  object to use for logging.
-        """
-        pass
-
     @abstractmethod
     def get_last_price(
         self,
-    ) -> Tuple[int, str, str, str, str, double, datetime, datetime]:
+    ) -> Tuple[int, str, str, str, str, float, datetime, datetime]:
         """Retrieves a price of the last batch of timestamps from the data storage.
 
         Returns:
@@ -43,7 +33,7 @@ class AbstractSpotStorage(ABC):
         spot_price: Optional[float] = None,
         price_timestamp: Optional[Tuple[datetime, datetime]] = None,
         retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
-    ) -> List[Tuple[int, str, str, str, str, double, datetime, datetime]]:
+    ) -> List[Tuple[int, str, str, str, str, float, datetime, datetime]]:
         """Retrieves spot price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
         The data is returned as a list of tuples, where each tuple represents a row in the data storage.
 
@@ -76,7 +66,7 @@ class AbstractSpotStorage(ABC):
         instance_type: Optional[str] = None,
         product_description: Optional[str] = None,
         spot_price: Optional[float] = None,
-    ) -> List[Tuple[int, str, str, str, double]]:
+    ) -> List[Tuple[int, str, str, str, float]]:
         """Retrieves on-demand price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
         The data is returned as a list of tuples, where each tuple represents a row in the data storage.
 
@@ -395,16 +385,6 @@ class AbstractSpotStorage(ABC):
 
 class AbstractAppStorage(ABC):
     @abstractmethod
-    def __init__(self) -> None:
-        """
-        Initializes a new postgres connection object with the given connection parameters.
-
-        Parameters:
-        - : An instance of a  object to use for logging.
-        """
-        pass
-
-    @abstractmethod
     def new_task(self, user_id: str, task: str, ip: str) -> str:
         """Creates a new task in the database. Returns the task id.
 
@@ -445,7 +425,9 @@ class AbstractAppStorage(ABC):
         pass
 
     @abstractmethod
-    def create_user(self, email: str, roles: Optional[List[str]] = None) -> Tuple:
+    def create_user(
+        self, email: str, password: str, roles: Optional[List[str]] = None
+    ) -> Tuple:
         """Creates a new user in the database. Returns the user data.
 
         Args:
@@ -458,7 +440,7 @@ class AbstractAppStorage(ABC):
         pass
 
     @abstractmethod
-    def update_user(self, email: str, roles: List[str]) -> Tuple:
+    def update_user_role(self, email: str, roles: List[str]) -> Tuple:
         """Creates a new user in the database. Returns the user data.
 
         Args:
@@ -503,6 +485,18 @@ class AbstractAppStorage(ABC):
 
         Returns:
             tuple | None: tuple containing the user role. None if does not exist.
+        """
+        pass
+
+    @abstractmethod
+    def activate_user(self, email: str) -> Optional[Dict]:
+        """Activates a user in the database.
+
+        Args:
+            email (str): email address of the user
+
+        Returns:
+            dict | None: dictionary containing the user data. None if does not exist.
         """
         pass
 

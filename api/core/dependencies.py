@@ -9,20 +9,20 @@ from core.exceptions import (
     EXPIRED_TOKEN_EXCEPTION,
     ROLE_EXCEPTION,
 )
-from auth.jwt import decode_token
-
 
 oauth2_scheme = OAuth2AuthorizationCodeBearer(
     authorizationUrl="https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl="/auth/validate",
     refreshUrl="/auth/refresh",
-    description="OAuth2 authorization code bearer. Uses Google OpenID Connect.",
+    description="OAuth2 authorization code bearer. Uses Google OpenID Connect and local login.",
 )
 
 
 def verify_token(
     user_token: Annotated[str, Depends(oauth2_scheme)]
 ) -> Dict[str, Union[str, List[str]]]:
+    from auth.jwt import decode_token
+
     if user_token is None:
         print("No token")
         raise BAD_REQUEST_EXCEPTION
@@ -60,3 +60,10 @@ def task_role(user_token: str = Depends(get_roles)) -> bool:
         raise ROLE_EXCEPTION
 
     return "task" in user_token
+
+
+def admin_role(user_token: str = Depends(get_roles)) -> bool:
+    if "admin" not in user_token:
+        raise ROLE_EXCEPTION
+
+    return "admin" in user_token

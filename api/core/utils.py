@@ -1,8 +1,10 @@
 from typing import Dict, List, Optional, Tuple, Union
 from datetime import datetime, timezone
+import bcrypt
 from fastapi import HTTPException
 from collections import defaultdict
-import numpy as np
+
+from core.exceptions import CREDENTIALS_EXCEPTION
 
 
 def format_data_for_graphing(prices: List[Tuple]) -> Dict[str, List]:
@@ -43,13 +45,11 @@ def format_data_for_graphing(prices: List[Tuple]) -> Dict[str, List]:
             dataset["max"] = max(non_none_prices)
             dataset["min"] = min(non_none_prices)
             dataset["avg"] = sum(non_none_prices) / len(non_none_prices)
-            dataset["std"] = np.std(non_none_prices)
         else:
             # Handle the case where all values are None
             dataset["max"] = None
             dataset["min"] = None
             dataset["avg"] = None
-            dataset["std"] = None
 
     # Create the labels (sorted unique timestamps)
     data["timestamps"] = sorted(
@@ -90,3 +90,14 @@ def handle_dates(
             )
 
     return start_ret, end_ret
+
+
+def compare_passwords(plain_password, hashed_password):
+    if not bcrypt.checkpw(plain_password.encode(), hashed_password.encode()):
+        print("Invalid password")
+        raise CREDENTIALS_EXCEPTION
+    return True
+
+
+def encrypt_password(password):
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt())

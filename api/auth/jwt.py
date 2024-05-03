@@ -2,20 +2,22 @@ from typing import List, Optional
 import json
 import base64
 import os
+from dotenv import load_dotenv
 import jwt
 from datetime import datetime, timedelta
 
 from models.auth import UserToken
 
+load_dotenv()
 
 # config
 API_ALGORITHM = os.getenv("API_ALGORITHM") or "HS256"
-API_ACCESS_TOKEN_EXPIRE_MINUTES = (
-    int(os.getenv("API_ACCESS_TOKEN_EXPIRE_MINUTES")) or 24 * 60  # type: ignore
-)  # 24 hours
-API_REFRESH_TOKEN_EXPIRE_MINUTES = (
-    int(os.getenv("API_REFRESH_TOKEN_EXPIRE_MINUTES")) or 60 * 24 * 30  # type: ignore
-)  # 30 days
+API_ACCESS_TOKEN_EXPIRE_MINUTES = int(
+    os.getenv("API_ACCESS_TOKEN_EXPIRE_MINUTES") or 24 * 60
+)  # type: ignore  # 24 hours
+API_REFRESH_TOKEN_EXPIRE_MINUTES = int(
+    os.getenv("API_REFRESH_TOKEN_EXPIRE_MINUTES") or 60 * 24 * 30
+)  # type: ignore  # 30 days
 API_SECRET_KEY = os.getenv("API_SECRET_KEY")
 if API_SECRET_KEY is None:
     raise BaseException("Missing API_SECRET_KEY env var.")

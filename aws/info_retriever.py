@@ -1,3 +1,6 @@
+from collections import defaultdict
+import csv
+from operator import itemgetter
 from typing import Any, Dict, List, Optional, Tuple
 import asyncio
 import multiprocessing
@@ -7,7 +10,8 @@ import boto3
 import botocore.exceptions
 import concurrent.futures
 from datetime import datetime, timedelta, timezone
-import pandas as pd
+
+# from api.models.provision import InstanceArchitecture
 from .utils import download_file, format_tuple
 
 
@@ -38,7 +42,7 @@ class AWSInfoRetriever:
     def __init__(
         self,
         region: Optional[str] = None,
-        instance_types_filter: List[Dict] = FI,
+        instance_types_filter: Dict = FI,
         product_description: List[str] = PD,
     ):
         """
@@ -50,7 +54,9 @@ class AWSInfoRetriever:
         """
         try:
             self.ec2 = (
-                boto3.client("ec2", region_name=region) if region else boto3.client("ec2")
+                boto3.Session(profile_name="unizar").client("ec2", region_name=region)
+                if region
+                else boto3.Session(profile_name="unizar").client("ec2")
             )
             self.region = region if region else self.ec2.meta.region_name
             self.product_description = product_description
@@ -59,7 +65,9 @@ class AWSInfoRetriever:
             self.__instance_types = []
 
         except botocore.exceptions.NoRegionError as e:
-            print(f"Region '{region}' is not available. Please choose a different region.")
+            print(
+                f"Region '{region}' is not available. Please choose a different region."
+            )
             raise e
 
     @property
@@ -101,7 +109,9 @@ class AWSInfoRetriever:
         if not self.__instance_types:
             self.__instance_types = list()
             describe_args = (
-                {} if not self.__instance_types_filter else {"Filters": self.__instance_types_filter}
+                {"DryRun": False}
+                if not self.__instance_types_filter
+                else {"DryRun": False, "Filters": self.__instance_types_filter}
             )
             try:
                 while True:
@@ -113,15 +123,22 @@ class AWSInfoRetriever:
                         break
                     describe_args["NextToken"] = response["NextToken"]
             except botocore.exceptions.ClientError as e:
+                error_message = e.response.get("Error", {}).get(
+                    "Message", "No message provided"
+                )
                 print(
-                    f"An error occurred while getting instance types for region '{self.region}': {e.response['Error']['Message']}"
+                    f"An error occurred while getting instance types for region '{self.region}': {error_message}"
                 )
                 return []
 
         return self.__instance_types
 
     async def infer_instance_types(
-        self, vcpu: int, mem_per_cpu: int, compute_optimized: bool = False
+        self,
+        vcpu: int,
+        mem_per_cpu: int,
+        architecture: str,
+        compute_optimized: bool = False,
     ) -> list:
         """
         Infers AWS EC2 instance types based on the specified CPU and memory requirements.
@@ -162,10 +179,40 @@ class AWSInfoRetriever:
                 ]
                 if "NextToken" not in response:
                     break
-
                 describe_args["NextToken"] = response["NextToken"]
 
-            return instance_types
+            info_instance_types = []
+            chunk_size = 100
+            for i in range(0, len(instance_types), chunk_size):
+                chunk = instance_types[i : i + chunk_size]
+                while True:
+                    loop = asyncio.get_event_loop()
+                    response = await loop.run_in_executor(
+                        None,
+                        lambda: self.ec2.describe_instance_types(InstanceTypes=chunk),
+                    )
+                    info_instance_types += [
+                        (
+                            {
+                                "InstanceType": instance_type["InstanceType"],
+                                "VCpusPerMachine": instance_type["VCpuInfo"][
+                                    "DefaultVCpus"
+                                ],
+                                "RAMPerMachine": instance_type["MemoryInfo"][
+                                    "SizeInMiB"
+                                ],
+                            }
+                            if "spot" in instance_type["SupportedUsageClasses"]
+                            # and architecture in instance_type["ProcessorInfo"]["SupportedArchitectures"]
+                            else None
+                        )
+                        for instance_type in response["InstanceTypes"]
+                    ]
+                    if "NextToken" not in response:
+                        break
+                    describe_args["NextToken"] = response["NextToken"]
+
+            return info_instance_types
 
         except Exception as e:
             raise Exception(f"An error occurred while inferring instance types: {e}")
@@ -347,40 +394,58 @@ class AWSInfoRetriever:
         - list: A list of tuples containing the region code, instance type, operating system, and price per unit for the lowest-priced compute instances.
 
         """
+        print("TODO: REVIEW IMPLEMENTATION")
+        pass
         if not regions:
             regions = self.regions
 
         file_names = self.__get_on_demand_files(regions)
         print(f"Files: {file_names}")
+        linux_variants = [
+            "Linux",
+            "Red Hat Enterprise Linux with HA",
+            "RHEL",
+            "SUSE",
+            "Ubuntu Pro",
+        ]
         result_list = []
         for file in file_names:
-            df = pd.read_csv(file, low_memory=False)
-            linux_variants = [
-                "Linux",
-                "Red Hat Enterprise Linux with HA",
-                "RHEL",
-                "SUSE",
-                "Ubuntu Pro",
-            ]
-            df["Operating System"] = df["Operating System"].replace(
-                linux_variants, "Linux/UNIX"
-            )
-            df = df[
-                (df["TermType"] == "OnDemand")
-                & (df["Product Family"] == "Compute Instance")
-                & (df["Operating System"] != "NA")
-                & (df["PricePerUnit"] > 0)
-            ]
-            lowest_price_rows = df.groupby(
-                ["Region Code", "Instance Type", "Operating System"]
-            )["PricePerUnit"].idxmin()
-            result_df = df.loc[
-                lowest_price_rows,
-                ["Region Code", "Instance Type", "Operating System", "PricePerUnit"],
-            ]
+            with open(file, "r") as f:
+                reader = csv.DictReader(f)
+                data = [
+                    (
+                        {**row, "Operating System": "Linux/UNIX"}
+                        if row["Operating System"] in linux_variants
+                        else row
+                    )
+                    for row in reader
+                    if row["TermType"] == "OnDemand"
+                    and row["Product Family"] == "Compute Instance"
+                    and row["Operating System"] != "NA"
+                    and float(row["PricePerUnit"]) > 0
+                ]
 
-            result_list.extend(result_df.itertuples(index=False, name=None))
+            grouped_data = defaultdict(list)
+            for row in data:
+                grouped_data[
+                    (
+                        row["Region Code"],
+                        row["Instance Type"],
+                        row["Operating System"],
+                    )
+                ].append(row)
 
+            # Find the row with the minimum 'PricePerUnit' for each group
+            for key, group in grouped_data.items():
+                min_price_row = min(group, key=itemgetter("PricePerUnit"))
+                result_list.append(
+                    (
+                        min_price_row["Region Code"],
+                        min_price_row["Instance Type"],
+                        min_price_row["Operating System"],
+                        min_price_row["PricePerUnit"],
+                    )
+                )
         return result_list
 
     @staticmethod

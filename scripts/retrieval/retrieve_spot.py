@@ -4,14 +4,12 @@ import json
 from typing import Any, Dict, Tuple, Union
 import concurrent.futures
 from datetime import datetime, timedelta, timezone
-from pandas import date_range
 import pytz
 
 from aws import AWSInfoRetriever
 from database import Psycopg2DatabaseManager, SyncSpotStorage
 from database.interfaces import AbstractSpotStorage
-from scripts.script_utils import handle_dates
-
+from scripts.script_utils import handle_dates, date_range
 
 
 def complete_data(
@@ -20,7 +18,7 @@ def complete_data(
     try:
         timestamps = [
             timestamp.astimezone(pytz.utc)
-            for timestamp in date_range(start=start_time, end=end_time, freq="h")
+            for timestamp in date_range(start=start_time, end=end_time)
         ]
         print(
             f"Complete. {timestamps[0]} -- {timestamps[-1]}. Total: {len(timestamps)}"
@@ -108,11 +106,13 @@ def region_retrieval_spot(
         ec2_reg = AWSInfoRetriever(region)
         storage = SyncSpotStorage()
         num_prices = 0
-        for hour in date_range(start=start_time, end=end_time, freq="h"):
+        for hour in date_range(start=start_time, end=end_time):
             get_spot_prices_hour, num = ec2_reg.get_spot_prices_hour(hour)
             num_prices += num
             inserted_prices = storage.insert_spot_prices(region, get_spot_prices_hour)
-            print(f"{hour.strftime()}   {region} -- {inserted_prices} inserted. {num} retrieved.")
+            print(
+                f"{hour.strftime('%Y-%m-%d %H:%M:%S')}   {region} -- {inserted_prices} inserted. {num} retrieved."
+            )
 
         stats = {
             "region": region,
@@ -132,7 +132,7 @@ def main(
     start_time: Union[datetime, bool],
     end_time: Union[datetime, bool],
     task_id: str = "",
-) -> str:
+) -> bool:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -147,8 +147,9 @@ def main(
     try:
         Psycopg2DatabaseManager.initialize()
         storage = SyncSpotStorage()
-        
-        start_time = storage.get_last_retrieval_timestamp() if not start_time else start_time
+
+        if start_time is None:
+            start_time = storage.get_last_retrieval_timestamp() or False
         start_time, end_time = handle_dates(start_time, end_time)
 
         if start_time >= end_time:
@@ -179,8 +180,8 @@ def main(
 
             print(f"No prices {no_prices}")
 
-        total_prices = complete_data(storage, start_time, end_time)
-        
+        complete_data(storage, start_time, end_time)
+
         print(
             f"Retrieval finish. {len(regions)} regions -- {new_prices} prices -- {start_time} - {end_time}. "
         )
@@ -205,9 +206,9 @@ def lambda_handler(event, context):
         datetime.strptime(end, "%Y-%m-%d-%H").astimezone(timezone.utc) if end else False
     )
 
-    result = main(task_id, start_time, end_time)
+    result = main(start_time, end_time, task_id)
 
-    if result == True:
+    if result is True:
         return {
             "statusCode": 500,
             "body": json.dumps("An error occurred while processing the task"),

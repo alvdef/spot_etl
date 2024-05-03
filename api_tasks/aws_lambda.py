@@ -1,6 +1,5 @@
 import json
 import os
-from typing import Optional
 import boto3
 
 
@@ -29,6 +28,7 @@ class LambdaTaskManager:
         self.lambda_client = boto3.client("lambda")
 
     def submit_task(self, task: str, *args) -> str:
+        pass
         payload = {str(i): arg for i, arg in enumerate(args)}
         lambda_function_name = get_function(task)
         try:

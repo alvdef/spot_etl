@@ -1,6 +1,5 @@
 import argparse
 from datetime import datetime, timezone
-from datetime import datetime
 import os
 import json
 import csv
@@ -9,6 +8,7 @@ import boto3
 
 BUCKET_NAME = "eviction-rates"
 OUTPUT_FILE = "eviction_analysis_r.csv"
+
 
 def process_data(
     old_data: dict, new_data: dict, last_modificated: dict, date: datetime
@@ -29,9 +29,11 @@ def process_data(
                     if old_value["r"] != new_value["r"]:
                         change = {
                             "region": region,
-                            "product_description": "Linux/UNIX"
-                            if product_description == "Linux"
-                            else "Windows",
+                            "product_description": (
+                                "Linux/UNIX"
+                                if product_description == "Linux"
+                                else "Windows"
+                            ),
                             "instance_type": instance_type,
                             "old_s": old_value["s"],
                             "old_r": old_value["r"],
@@ -82,9 +84,8 @@ def write_to_csv(changes: list[dict]):
 def load_file(file_name: str) -> dict:
     s3 = boto3.client("s3")
     temp_file_name = (
-        "/tmp/temp_file.json"
-    )  # Temporary file to store the downloaded JSON
-
+        "/tmp/temp_file.json"  # Temporary file to store the downloaded JSON
+    )
     try:
         s3.download_file(BUCKET_NAME, file_name, temp_file_name)
         with open(temp_file_name, "r") as file:
@@ -122,7 +123,6 @@ def filter_files(
 
 
 def main(start_time: datetime, end_time: datetime):
-
     all_files = list_files()
     if not all_files:
         return False

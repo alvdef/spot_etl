@@ -1,6 +1,6 @@
 from typing import Dict, List, Union
 from datetime import datetime
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from database import AsyncSpotStorage
 
@@ -104,6 +104,8 @@ async def get_lastretrieval():
         )
         return response_data
 
+    except HTTPException as e:
+        raise e
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION
@@ -116,7 +118,8 @@ async def get_availabilityzone() -> Dict[str, List[str]]:
         spot_azs = await storage.get_all_av_zones()
 
         return spot_azs
-
+    except HTTPException as e:
+        raise e
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION
@@ -138,6 +141,8 @@ async def get_attributes(
 
         return response
 
+    except HTTPException as e:
+        raise e
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION

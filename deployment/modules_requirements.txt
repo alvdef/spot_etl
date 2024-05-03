@@ -1,0 +1,9 @@
+boto3
+psycopg2-binary
+pytz
+typing_extensions
+tzdata
+wget
+asyncpg
+python-dotenv
+email_validator

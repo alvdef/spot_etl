@@ -5,6 +5,7 @@ from database import AsyncAppStorage
 
 from core.utils import handle_dates
 from core.dependencies import get_user_id, task_role
+from core.exceptions import INTERNAL_SERVER_EXCEPTION
 from api_tasks import LambdaTaskManager
 
 
@@ -37,9 +38,11 @@ async def start_task(
 
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
-
+    except HTTPException as e:
+        raise e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print(e)
+        raise INTERNAL_SERVER_EXCEPTION
 
     return {"message": "Task started", "task_id": task_id}
 
@@ -52,22 +55,23 @@ async def status_task(task_id: str, user_id: str = Depends(get_user_id)):
     try:
         storage = AsyncAppStorage()
         status = await storage.get_task_status(user_id, task_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="No task found")
+
+        return {
+            "task_id": status[0],
+            "user_id": status[1],
+            "task_type": status[2],
+            "ip": status[3],
+            "exec_start": status[4],
+            "exec_end": status[5],
+            "task_status": status[6],
+        }
 
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
-
+    except HTTPException as e:
+        raise e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))  # finished/could not cancel
-
-    if status is None:
-        raise HTTPException(status_code=404, detail="No task found")
-
-    return {
-        "task_id": status[0],
-        "user_id": status[1],
-        "task_type": status[2],
-        "ip": status[3],
-        "exec_start": status[4],
-        "exec_end": status[5],
-        "task_status": status[6],
-    }
+        print(e)
+        raise INTERNAL_SERVER_EXCEPTION

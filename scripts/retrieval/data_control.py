@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional, Set, Tuple, Union
+from typing import Dict, List, Set, Tuple, Union
 import concurrent.futures
 import argparse
 import os
@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 import pytz
 
-from aws import aws_data
-from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
+from aws import AWSInfoRetriever
+from database import Psycopg2DatabaseManager, SyncSpotStorage
 from scripts.script_utils import handle_dates
 
 
@@ -54,7 +54,7 @@ def region_retrieval_missing_spot(
 ) -> Tuple[str, List, List, Dict]:
     try:
         storage = SyncSpotStorage()
-        ec2_reg = aws_data.AWSInfoRetriever(region)
+        ec2_reg = AWSInfoRetriever(region)
 
         records = storage.get_spot_prices(
             regions=[region],

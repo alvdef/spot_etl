@@ -3,17 +3,23 @@ import os
 import boto3
 from datetime import datetime
 
-from aws.exceptions import InvalidParameterValueError, UnfulfillableCapacityError, MaxQuotaError, InsufficientInstanceCapacityError
+from aws.exceptions import (
+    InvalidParameterValueError,
+    UnfulfillableCapacityError,
+    MaxQuotaError,
+    InsufficientInstanceCapacityError,
+)
 
 IMAGE_ID = "ami-06a73b48ce8100469"
 TEMPLATE_SPEC_NAME = "spot-stress-test"
+
 
 class S3Manager:
     def __init__(self, region: Optional[str] = None):
         self.s3 = (
             boto3.client("s3", region_name=region) if region else boto3.client("s3")
         )
-    
+
     def upload_file(self, bucket: str, key: str, data: str) -> dict:
         """
         Uploads a file to the specified S3 bucket.
@@ -28,7 +34,7 @@ class S3Manager:
 
         """
         self.s3.put_object(Body=data, Bucket=bucket, Key=key)
-    
+
     def get_object(self, bucket: str, key: str) -> dict:
         """
         Retrieves an object from the specified S3 bucket.
@@ -42,8 +48,8 @@ class S3Manager:
 
         """
         self.s3.get_object(bucket, key)
-    
-    def download_all_objects(self, bucket: str, download_dir: str) -> List[str]:   
+
+    def download_all_objects(self, bucket: str, download_dir: str) -> List[str]:
         """
         Downloads all objects from the specified S3 bucket to a local directory.
 
@@ -62,9 +68,9 @@ class S3Manager:
             download_path = os.path.join(download_dir, key)
             self.s3.download_file(bucket, key, download_path)
             downloaded_files.append(download_path)
-        
+
         return downloaded_files
-    
+
     def list_files(self, bucket: str) -> List[dict]:
         """
         Lists all files in the specified S3 bucket.
@@ -78,7 +84,7 @@ class S3Manager:
         """
         response = self.s3.list_objects_v2(Bucket=bucket)
         return response["Contents"] if "Contents" in response else []
-    
+
     def delete_file(self, bucket: str, key: str) -> None:
         """
         Deletes a file from the specified S3 bucket.
@@ -90,7 +96,7 @@ class S3Manager:
         """
         self.s3.delete_object(Bucket=bucket, Key=key)
 
-    def move_file(self, bucket: str, key:str, new_bucket: str) -> None:
+    def move_file(self, bucket: str, key: str, new_bucket: str) -> None:
         """
         Moves a file from one S3 bucket to another.
 
@@ -106,6 +112,7 @@ class S3Manager:
             CopySource={"Bucket": bucket, "Key": key},
         )
         self.delete_file(bucket, key)
+
 
 class SpotFleetManager:
     def __init__(self, region: Optional[str] = None):
@@ -126,17 +133,19 @@ class SpotFleetManager:
             "Lifecycle": instance["Lifecycle"],
         }
 
-    def create_spot_fleet(self, availability_zone: str, instance_type: str, num_spots: int) -> dict:
+    def create_spot_fleet(
+        self, availability_zone: str, instance_type: str, num_spots: int
+    ) -> dict:
         """
         Launches a spot fleet with the specified region, instance type, and availability zone.
 
         Args:
-            availability_zone (str): A availability zone where the spot fleet will be launched. 
-            instance_type (str): A list of instance types to be used in the spot fleet. 
+            availability_zone (str): A availability zone where the spot fleet will be launched.
+            instance_type (str): A list of instance types to be used in the spot fleet.
             num_spots (int): The number of spot instances to launch.
-            
+
         Returns:
-            dict: A dictionary containing information about the launched spot fleet: FleetId, Tags, FullfilledCapacity, 
+            dict: A dictionary containing information about the launched spot fleet: FleetId, Tags, FullfilledCapacity,
             NumVCpus, InstanceIds, InstanceType, AvailabilityZone, and Lifecycle.
 
         Raises:
@@ -191,20 +200,22 @@ class SpotFleetManager:
             for error in fleet_launch_response["Errors"]:
                 if error["ErrorCode"] == "UnfulfillableCapacity":
                     raise UnfulfillableCapacityError(error["ErrorMessage"])
-                
+
                 if error["ErrorCode"] == "InsufficientInstanceCapacity":
                     raise InsufficientInstanceCapacityError(error["ErrorMessage"])
-                
-                elif  error["ErrorCode"] == "MaxSpotInstanceCountExceeded":
+
+                elif error["ErrorCode"] == "MaxSpotInstanceCountExceeded":
                     raise MaxQuotaError(error["ErrorMessage"])
-                
+
                 elif error["ErrorCode"] == "InvalidParameterValue":
                     raise InvalidParameterValueError(error["ErrorMessage"])
                 else:
-                    print(error['ErrorCode'])
+                    print(error["ErrorCode"])
                     raise Exception(f"{error['ErrorCode']}: {error['ErrorMessage']}")
-        
-        vcpu_per_instance = self.ec2.describe_instance_types(InstanceTypes=[instance_type])["InstanceTypes"][0]["VCpuInfo"]["DefaultVCpus"]
+
+        vcpu_per_instance = self.ec2.describe_instance_types(
+            InstanceTypes=[instance_type]
+        )["InstanceTypes"][0]["VCpuInfo"]["DefaultVCpus"]
         fleet_details = {
             "FleetId": fleet_launch_response["FleetId"],
             "Tags": tags,
@@ -233,7 +244,9 @@ class SpotFleetManager:
             "ActivityStatus": fleet_info["ActivityStatus"],
             "FleetState": fleet_info["FleetState"],
             "FulfilledCapacity": int(fleet_info["FulfilledCapacity"]),
-            "TargetCapacity": int(fleet_info["TargetCapacitySpecification"]["SpotTargetCapacity"]),
+            "TargetCapacity": int(
+                fleet_info["TargetCapacitySpecification"]["SpotTargetCapacity"]
+            ),
             **self.__format_instance_details(response["Instances"][0]),
             "Errors": fleet_info["Errors"],
         }
@@ -252,13 +265,15 @@ class SpotFleetManager:
                 - "SuccessfulFleetDeletions": A list of successful fleet deletions.
                 - "UnsuccessfulFleetDeletions": A list of unsuccessful fleet deletions.
         """
-        response = self.ec2.delete_fleets(
-            FleetIds=fleet_ids, TerminateInstances=True
-        )
+        response = self.ec2.delete_fleets(FleetIds=fleet_ids, TerminateInstances=True)
 
         termination_details = {}
-        termination_details["SuccessfulFleetDeletions"] = response["SuccessfulFleetDeletions"]
-        termination_details["UnsuccessfulFleetDeletions"] = response["UnsuccessfulFleetDeletions"]
+        termination_details["SuccessfulFleetDeletions"] = response[
+            "SuccessfulFleetDeletions"
+        ]
+        termination_details["UnsuccessfulFleetDeletions"] = response[
+            "UnsuccessfulFleetDeletions"
+        ]
 
         return termination_details
 

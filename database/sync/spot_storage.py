@@ -21,7 +21,7 @@ class SyncSpotStorage(AbstractSpotStorage):
         cursor = connection.cursor()
 
         try:
-            query = f"SELECT * FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
+            query = "SELECT * FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
 
             cursor.execute(query)
             result = cursor.fetchall()
@@ -32,13 +32,13 @@ class SyncSpotStorage(AbstractSpotStorage):
         except (psycopg2.Error, Exception) as e:
             print(f"Error in get_last_price: {e}")
             return None
-        
-    def get_last_retrieval_timestamp(self):
+
+    def get_last_retrieval_timestamp(self) -> Optional[datetime]:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            query = f"SELECT retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
+            query = "SELECT retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
 
             cursor.execute(query)
             result = cursor.fetchone()
@@ -153,9 +153,7 @@ class SyncSpotStorage(AbstractSpotStorage):
         cursor = connection.cursor()
 
         try:
-            query = (
-                "SELECT * FROM on_demand_prices WHERE 1=1"
-            )  # Start with a valid SQL query.
+            query = "SELECT * FROM on_demand_prices WHERE 1=1"  # Start with a valid SQL query.
             # Check each parameter and add corresponding conditions to the query.
             if region:
                 query += f" AND region = '{region}'"
@@ -249,8 +247,8 @@ class SyncSpotStorage(AbstractSpotStorage):
             spot_regions = [region[0] for region in results]
             return spot_regions
 
-        except:
-            print(f"Error in get_regions")
+        except (psycopg2.Error, Exception) as e:
+            print(f"Error in get_regions: {e}")
             return []
         finally:
             cursor.close()
@@ -297,8 +295,8 @@ class SyncSpotStorage(AbstractSpotStorage):
             spot_az = dict(spot_az)
             return spot_az
 
-        except:
-            print(f"Error retrieving regions and availability zones")
+        except (psycopg2.Error, Exception) as e:
+            print(f"Error in get_all_av_zones: {e}")
             return {}
         finally:
             cursor.close()

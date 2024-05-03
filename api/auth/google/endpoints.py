@@ -1,7 +1,5 @@
-import os
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, Request
 from jwt import ExpiredSignatureError
-from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuthError
 
 from database import AsyncAppStorage
@@ -14,21 +12,15 @@ from core.exceptions import (
 )
 from models.auth import UserToken
 from auth.jwt import create_token_response, decode_token, read_payload
-from auth.config import oauth
+from auth.google.config import oauth
+
+auth_router = APIRouter(
+    prefix="/auth",
+    tags=["auth"],
+)
 
 
-auth_app = FastAPI()
-
-
-# Set up auth middleware
-SECRET_KEY = os.getenv("SECRET_KEY")
-if SECRET_KEY is None:
-    raise Exception("Missing SECRET_KEY")
-
-auth_app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
-
-
-@auth_app.get("/login")
+@auth_router.get("/login")
 async def login(request: Request):
     redirect_uri = request.url_for(
         "validate"
@@ -36,7 +28,7 @@ async def login(request: Request):
     return await oauth.google.authorize_redirect(request, redirect_uri)  # type: ignore
 
 
-@auth_app.get("/validate", response_model=UserToken)
+@auth_router.get("/validate", response_model=UserToken)
 async def validate(request: Request, state: str):
     if not request.session.get("_state_google_" + state):
         request.session["_state_google_" + state] = {
@@ -69,7 +61,7 @@ async def validate(request: Request, state: str):
     return create_token_response(user)
 
 
-@auth_app.post("/refresh", response_model=UserToken)
+@auth_router.post("/refresh", response_model=UserToken)
 async def refresh(request: Request):
     try:
         form = await request.json()

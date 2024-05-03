@@ -8,11 +8,58 @@ from ..utils import build_price_query
 
 
 class AsyncSpotStorage(AbstractSpotStorage):
-    ############################# Getters for prices #############################
+    # Getters for prices
+    async def get_last_spot_price(
+        self,
+        regions: List[str],
+        instance_types: List[str],
+        product_description: List[str],
+    ):
+        # SELECTS THE LOWEST LAST PRICE FOR REGION, INSTANCE_TYPE AND PRODUCT_DESCRIPTION
+        # EACH REGION, INSTANCE_TYPE AND PRODUCT_DESCRIPTION HAS AT LEAST 3 AV_ZONES
+        # SO, SELECTS THE LOWEST PRICE AMONG THE 3 AV_ZONES
+        results = {}
+        query = """
+            SELECT r.av_zone, r.spot_price
+            FROM (
+                SELECT DISTINCT av_zone
+                FROM region_av_zone
+                WHERE region = $1
+            ) AS zones
+            LEFT JOIN LATERAL (
+                SELECT av_zone, spot_price
+                FROM raw_spot_prices r
+                WHERE r.av_zone = zones.av_zone
+                    AND r.region = $1
+                    AND r.instance_type = $2
+                    AND r.product_description = $3
+                ORDER BY r.price_timestamp DESC
+                LIMIT 1
+            ) AS r ON true
+            ORDER BY r.spot_price ASC
+            LIMIT 1;
+        """
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            for region in regions:
+                for instance_type in instance_types:
+                    for product in product_description:
+                        params = [region, instance_type, product]
+                        result = await connection.fetch(query, *params)
+                        print(result)
+                        results[(region, instance_type, product)] = result[0]
+        except Exception as e:
+            print(f"Error in get_last_spot_price: {e}")
+            return None
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
+        return results
+
     async def get_last_price(self):
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
-            query = f"SELECT * FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
+            query = "SELECT * FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
             result = await connection.fetch(query)
             if not result:
                 return None
@@ -121,7 +168,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             query = """
-                SELECT region, av_zone, instance_type, product_description 
+                SELECT region, av_zone, instance_type, product_description
                 FROM non_existent_prices WHERE spot = $1
             """
             if region:
@@ -136,7 +183,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    ############################# Getters for attributes #############################
+    # Getters for attributes
     async def __get_distinct_values(
         self, attribute: str, spot: bool, region: Optional[str] = None
     ):
@@ -208,7 +255,7 @@ class AsyncSpotStorage(AbstractSpotStorage):
         finally:
             await AsyncpgDatabaseManager.release_connection(connection)
 
-    ############################# General data #############################
+    # General data
     async def attributes_one_region(self, region: str, spot: bool):
         overview = {
             "num_prices": int,

@@ -24,9 +24,10 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
                 "database": str(os.getenv("DB_NAME")),
                 "port": str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432,
             }
+            print(f"DatabaseManager initialized with params: {cls._db_params}")
         except Exception as e:
             print(f"Error loading environment variables: {e}")
-            raise e
+            raise Exception(f"Error loading environment variables. {cls._db_params}")
 
         if pool:
             try:
@@ -36,12 +37,11 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
                 print(f"DatabaseManager initialized. {cls._pool}")
 
             except ConnectionRefusedError as e:
-                print(f"Connection refused.")
+                print("Connection refused.")
                 raise e
             except Exception as e:
                 print(f"Error creating pool: {e}")
                 raise e
-        # await cls.setup_model()
 
     @classmethod
     async def setup_model(cls):
@@ -95,9 +95,9 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
                 raise Exception("DatabaseManager not initialized.")
             try:
                 await asyncio.wait_for(cls._pool.close(), TIMEOUT_CLOSE)
-                print(f"DatabaseManager closed.")
+                print("DatabaseManager closed.")
             except asyncio.TimeoutError:
-                print(f"Timeout closing DatabaseManager.")
+                print("Timeout closing DatabaseManager.")
 
     @staticmethod
     async def read_sql_file(file_path) -> str:

@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS raw_spot_prices (
     CONSTRAINT raw_spot_prices_price_timestamp CHECK (price_timestamp <= NOW())
 );
 
+CREATE MATERIALIZED VIEW IF NOT EXISTS region_av_zone AS
+SELECT DISTINCT region, av_zone
+FROM raw_spot_prices;
+
+
 CREATE TABLE IF NOT EXISTS price_retrieval (
     price_id            INT NOT NULL,  
     retrieval_timestamp TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
@@ -27,13 +32,7 @@ CREATE TABLE IF NOT EXISTS price_retrieval (
 
 CREATE OR REPLACE VIEW spot_prices AS
 SELECT
-    rsp.id,
-    rsp.region,
-    rsp.av_zone,
-    rsp.instance_type,
-    rsp.product_description,
-    rsp.spot_price,
-    rsp.price_timestamp,
+    rsp.*,
     pr.retrieval_timestamp
 FROM
     price_retrieval pr

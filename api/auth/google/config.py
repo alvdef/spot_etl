@@ -1,7 +1,10 @@
 import os
 
+from dotenv import load_dotenv
 from starlette.config import Config
 from authlib.integrations.starlette_client import OAuth
+
+load_dotenv()
 
 # OAuth settings
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")

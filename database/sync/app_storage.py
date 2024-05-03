@@ -6,7 +6,7 @@ from ..interfaces import AbstractAppStorage
 
 
 class SyncAppStorage(AbstractAppStorage):
-    ########################### TASK ###########################
+    # TASK
     def new_task(self, user_id: str, task: str, ip: str) -> Optional[str]:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
@@ -73,16 +73,16 @@ class SyncAppStorage(AbstractAppStorage):
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
 
-    ########################### USER ###########################
+    # USER
     def create_user(
-        self, email: str, roles: Optional[List[str]] = None
+        self, email: str, password: str, roles: Optional[List[str]] = None
     ) -> Optional[Tuple]:
         roles = ["data"] if roles is None else roles
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
         try:
-            query = f"INSERT INTO users (email, roles) VALUES ('{email}', ARRAY[{roles}]::role_type[]);"
+            query = f"INSERT INTO users (email, password, roles) VALUES ('{email}', '{password}', ARRAY[{roles}]::role_type[]);"
             cursor.execute(query)
             user = cursor.fetchone()
 
@@ -97,7 +97,7 @@ class SyncAppStorage(AbstractAppStorage):
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
 
-    def update_user(self, email: str, roles: List[str]) -> Optional[Tuple]:
+    def update_user_role(self, email: str, roles: List[str]) -> Optional[Tuple]:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
 
@@ -111,7 +111,7 @@ class SyncAppStorage(AbstractAppStorage):
             return user
 
         except (psycopg2.Error, Exception) as e:
-            print(f"Error in update_user: {e}")
+            print(f"Error in update_user_role: {e}")
             connection.rollback()
         finally:
             cursor.close()

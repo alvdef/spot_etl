@@ -11,6 +11,7 @@ from scripts.script_utils import handle_dates
 
 COLORS = ["b", "g", "r", "c", "m", "y"]  # Different colors for different lines
 
+
 def build_line_graph(prices, it, region):
     fig, ax = plt.subplots(figsize=(8, 6))
     fig.suptitle(f"{region} - {it}")
@@ -67,7 +68,7 @@ def region_prices(region: str, start_time: datetime, end_time: datetime):
             plt.close(graph.figure)
 
 
-def main(start_time: datetime, end_time: datetime) -> str:
+def main(start_time: datetime, end_time: datetime) -> bool:
     print(f"Starting at {datetime.now(tz=timezone.utc)}")
     start_time, end_time = handle_dates(start_time, end_time)
 
@@ -79,7 +80,7 @@ def main(start_time: datetime, end_time: datetime) -> str:
         Psycopg2DatabaseManager.initialize()
 
         storage = SyncSpotStorage()
-        # regions = storage.get_regions(spot=True)
+        regions = storage.get_regions(spot=True)
         regions = [
             "ap-northeast-1",
             "ap-northeast-2",
@@ -107,7 +108,7 @@ def main(start_time: datetime, end_time: datetime) -> str:
 
     except Exception as e:
         print(f"Error on main: {e}")
-        return "Error on main"
+        return False
 
 
 if __name__ == "__main__":
@@ -134,6 +135,8 @@ if __name__ == "__main__":
             end_time = datetime.strptime(args.end, "%Y-%m-%d-%H")
 
         start_time = datetime.strptime(args.start, "%Y-%m-%d-%H")
+    else:
+        exit(1)
 
     if not main(start_time, end_time):
         # main returned False -> something went wrong

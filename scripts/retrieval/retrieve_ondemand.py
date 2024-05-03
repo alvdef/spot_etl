@@ -65,7 +65,6 @@ def lambda_handler(event, context):
     task_id = event.get("id", "default")
     start = event.get("start_time", False)
     end = event.get("end_time", False)
-    on_demand = event.get("on_demand", False)
 
     start_time = (
         datetime.strptime(start, "%Y-%m-%d-%H").astimezone(timezone.utc)
@@ -76,9 +75,9 @@ def lambda_handler(event, context):
         datetime.strptime(end, "%Y-%m-%d-%H").astimezone(timezone.utc) if end else False
     )
 
-    result = main(task_id, start_time, end_time, on_demand)
+    result = main(start_time, end_time, task_id)
 
-    if result == False:
+    if result is False:
         return {
             "statusCode": 500,
             "body": json.dumps("An error occurred while processing the task"),

@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from database import AsyncSpotStorage
 
@@ -48,7 +48,8 @@ async def get_on_demand_prices(
         ]
 
         return response_data
-
+    except HTTPException as e:
+        raise e
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION
@@ -62,6 +63,8 @@ async def get_regions() -> List[str]:
 
         return od_regions
 
+    except HTTPException as e:
+        raise e
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION
@@ -87,6 +90,8 @@ async def overview():
         res = await storage.overview(spot=False)
         return res
 
+    except HTTPException as e:
+        raise e
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION
