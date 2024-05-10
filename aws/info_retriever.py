@@ -3,20 +3,42 @@ import csv
 from operator import itemgetter
 from typing import Any, Dict, List, Optional, Tuple
 import asyncio
-import multiprocessing
 import os
 import tempfile
 import boto3
 import botocore.exceptions
-import concurrent.futures
 from datetime import datetime, timedelta, timezone
+import aiohttp
 
-# from api.models.provision import InstanceArchitecture
-from .utils import download_file, format_tuple
+from models.index import OnDemandPrice, RawSpotPrice
+
+from .utils import format_tuple
 
 
-cpu_count = os.cpu_count()
-NUM_PROCESSES = None if cpu_count is None else max(cpu_count - 1, 1)
+async def download_file(session, url, directory):
+    async with session.get(url) as response:
+        parts = url.split("/")
+        date = parts[-3]
+        region = parts[-2]
+        filename = os.path.join(directory, f"{date}_{region}.csv")
+        with open(filename, "wb") as f_handle:
+            while True:
+                chunk = await response.content.read(1024)
+                if not chunk:
+                    break
+                f_handle.write(chunk)
+        print("finished", filename)
+        return filename
+
+
+async def download_all_files(urls, directory):
+    print(f"Downloading prices for {len(urls)} regions.")
+    async with aiohttp.ClientSession() as session:
+        tasks = []
+        for url in urls:
+            task = download_file(session, url, directory)
+            tasks.append(task)
+        return await asyncio.gather(*tasks)
 
 
 class AWSInfoRetriever:
@@ -53,10 +75,11 @@ class AWSInfoRetriever:
         - instance_types_filter: A list of filters to apply when describing instance types.
         """
         try:
+            self.session = boto3.Session()
             self.ec2 = (
-                boto3.Session(profile_name="unizar").client("ec2", region_name=region)
+                self.session.client("ec2", region_name=region)
                 if region
-                else boto3.Session(profile_name="unizar").client("ec2")
+                else self.session.client("ec2", region_name="us-east-1")
             )
             self.region = region if region else self.ec2.meta.region_name
             self.product_description = product_description
@@ -73,7 +96,9 @@ class AWSInfoRetriever:
     @property
     def regions(self) -> list:
         return [
-            region["RegionName"] for region in self.ec2.describe_regions()["Regions"]
+            region["RegionName"]
+            for region in self.ec2.describe_regions()["Regions"]
+            if "RegionName" in region
         ]
 
     @property
@@ -88,14 +113,22 @@ class AWSInfoRetriever:
                 while True:
                     response = self.ec2.describe_availability_zones(**describe_args)
                     for zone in response["AvailabilityZones"]:
-                        self.__availability_zones.append(zone["ZoneName"])
+                        (
+                            self.__availability_zones.append(zone["ZoneName"])
+                            if "ZoneName" in zone
+                            else ""
+                        )
 
                     if "NextToken" not in response or response["NextToken"] == "":
                         break
                     describe_args["NextToken"] = response["NextToken"]
             except botocore.exceptions.ClientError as e:
+                if "Error" in e.response and "Message" in e.response["Error"]:
+                    msg = e.response["Error"]["Message"]
+                else:
+                    msg = "No message provided"
                 print(
-                    f"An error occurred while getting availability zones for region '{self.region}': {e.response['Error']['Message']}"
+                    f"An error occurred while getting availability zones for region '{self.region}': {msg}."
                 )
                 return []
 
@@ -176,6 +209,7 @@ class AWSInfoRetriever:
                 instance_types += [
                     instance_type["InstanceType"]
                     for instance_type in response["InstanceTypes"]
+                    if "InstanceType" in instance_type
                 ]
                 if "NextToken" not in response:
                     break
@@ -202,7 +236,13 @@ class AWSInfoRetriever:
                                     "SizeInMiB"
                                 ],
                             }
-                            if "spot" in instance_type["SupportedUsageClasses"]
+                            if "SupportedUsageClasses" in instance_type
+                            and "spot" in instance_type["SupportedUsageClasses"]
+                            and "InstanceType" in instance_type
+                            and "VCpuInfo" in instance_type
+                            and "DefaultVCpus" in instance_type["VCpuInfo"]
+                            and "MemoryInfo" in instance_type
+                            and "SizeInMiB" in instance_type["MemoryInfo"]
                             # and architecture in instance_type["ProcessorInfo"]["SupportedArchitectures"]
                             else None
                         )
@@ -217,7 +257,7 @@ class AWSInfoRetriever:
         except Exception as e:
             raise Exception(f"An error occurred while inferring instance types: {e}")
 
-    def get_spot_prices_hour(self, start_time: datetime) -> Tuple[list, int]:
+    def get_spot_prices_hour(self, start_time: datetime) -> List[RawSpotPrice]:
         """
         Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
 
@@ -240,62 +280,9 @@ class AWSInfoRetriever:
             print(
                 f"An error occurred while getting spot prices for region '{self.region}': {e.response['Error']['Message']}"
             )
-            return [], 0
-
-        return spot_prices, len(spot_prices)
-
-    def get_spot_prices(
-        self, records: List[Tuple], retreival_timestamp: datetime
-    ) -> List[Tuple]:
-        """
-        Retrieves missing spot prices for a given list of records.
-
-        Parameters:
-        - records: A list of tuples containing information about the spot prices to retrieve.
-        - retreival_timestamp: The timestamp to be retrieved for the spot prices.
-
-        Returns:
-        - A list of tuples containing the retrieved spot prices and their retrieval timestamps.
-        """
-
-        def add_retrieval_timestamp(record: Tuple) -> Tuple:
-            record_list = list(record)
-            record_list.append(retreival_timestamp.strftime("%Y-%m-%d %H:%M:%S"))
-            return tuple(record_list)
-
-        try:
-            prices = []
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                # reg, av_zone, instance_type, product_description, retrerival_timestamp
-                futures = []
-                for record in records:
-                    if record[4] != retreival_timestamp:
-                        raise Exception(
-                            f"Incorrect retreival timestamp provided. {record[4]} vs. ret={retreival_timestamp}"
-                        )
-
-                    ec2_client = boto3.client("ec2", region_name=self.region)
-                    futures += [
-                        executor.submit(
-                            self.__request_spot_info_missing,
-                            ec2_client,
-                            record[2],
-                            record[3],
-                            record[4],
-                            self.region + record[1],
-                        )
-                    ]
-
-            for future in concurrent.futures.as_completed(futures):
-                if future.result() is not None:
-                    prices.append(add_retrieval_timestamp(future.result()))
-            return prices
-
-        except Exception as e:
-            print(
-                f"An error occurred while getting missing spot prices for region '{self.region}': {e}"
-            )
             return []
+
+        return spot_prices
 
     @staticmethod
     def __request_spot_info(
@@ -351,38 +338,9 @@ class AWSInfoRetriever:
         else:
             return []
 
-    @staticmethod
-    def __request_spot_info_missing(
-        ec2_client: Any,
-        instance_types: str,
-        prod_desc: str,
-        timestamp: datetime,
-        availability_zone: str,
-    ) -> Tuple[str, str, str, str, float, str] | None:
-        """
-        Returns a list of the new spot prices for the last hour [start_time, start_time + 1 hour]
-
-        Parameters:
-        - ec2_client: A boto3 EC2 client object.
-
-        Returns:
-        - List of tuples containing the new spot prices for the specified region.
-        """
-        describe_args = {
-            "InstanceTypes": [instance_types],
-            "ProductDescriptions": [prod_desc],
-            "EndTime": timestamp,
-            "AvailabilityZone": availability_zone,
-        }
-
-        # solo hacemos una iteracion. necesitamos un precio. si conseguimos más bien, sino da igual
-        response = ec2_client.describe_spot_price_history(**describe_args)
-        if response["SpotPriceHistory"]:
-            return format_tuple(response["SpotPriceHistory"][0])
-        else:
-            return None
-
-    def get_on_demand_prices(self, regions: Optional[List[str]]) -> list:
+    def fetch_on_demand_prices(
+        self, regions: Optional[List[str]]
+    ) -> List[OnDemandPrice]:
         """
         Retrieves the on-demand prices for compute instances in the specified regions.
 
@@ -394,8 +352,8 @@ class AWSInfoRetriever:
         - list: A list of tuples containing the region code, instance type, operating system, and price per unit for the lowest-priced compute instances.
 
         """
-        print("TODO: REVIEW IMPLEMENTATION")
-        pass
+        # print("TODO: REVIEW IMPLEMENTATION")
+        # pass
         if not regions:
             regions = self.regions
 
@@ -411,6 +369,8 @@ class AWSInfoRetriever:
         result_list = []
         for file in file_names:
             with open(file, "r") as f:
+                for _ in range(5):  # Skip the first 5 lines
+                    next(f)
                 reader = csv.DictReader(f)
                 data = [
                     (
@@ -436,7 +396,7 @@ class AWSInfoRetriever:
                 ].append(row)
 
             # Find the row with the minimum 'PricePerUnit' for each group
-            for key, group in grouped_data.items():
+            for _, group in grouped_data.items():
                 min_price_row = min(group, key=itemgetter("PricePerUnit"))
                 result_list.append(
                     (
@@ -446,6 +406,7 @@ class AWSInfoRetriever:
                         min_price_row["PricePerUnit"],
                     )
                 )
+            print(max(grouped_data, key=lambda x: float(x[3])))
         return result_list
 
     @staticmethod
@@ -479,13 +440,7 @@ class AWSInfoRetriever:
             if region in regions:
                 urls.append(response["Url"])
 
-        if NUM_PROCESSES is None:
-            num_proc = 1
-        else:
-            num_proc = NUM_PROCESSES if len(urls) > NUM_PROCESSES else len(urls)
-
-        with multiprocessing.Pool(num_proc) as pool:
-            temp_dir = tempfile.mkdtemp()
-            file_paths = pool.starmap(download_file, [(url, temp_dir) for url in urls])
+        temp_dir = tempfile.mkdtemp()
+        file_paths = asyncio.run(download_all_files(urls, temp_dir))
 
         return file_paths

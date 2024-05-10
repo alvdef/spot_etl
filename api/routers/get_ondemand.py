@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from database import AsyncSpotStorage
 
 from core.dependencies import data_role
-from models.info import OnDemandPriceResponse
+from models.api import OnDemandPriceResponse
 from core.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 
 

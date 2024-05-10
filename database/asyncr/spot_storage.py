@@ -1,3 +1,4 @@
+import asyncio
 from typing import Dict, List, Optional, Tuple
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -5,9 +6,34 @@ from datetime import datetime, timedelta
 from ..interfaces import AbstractSpotStorage
 from .database_manager import AsyncpgDatabaseManager
 from ..utils import build_price_query
+from models import InterruptionDict
 
 
 class AsyncSpotStorage(AbstractSpotStorage):
+    async def insert_eviction_risk(self, risk: InterruptionDict) -> Optional[int]:
+        query = """
+            INSERT INTO eviction_risk(id_instance, eviction_risk)
+            SELECT id, $4 FROM instance_locations
+            WHERE region = $1 AND instance_type = $2 AND product_description = $3;
+        """
+        connection = await AsyncpgDatabaseManager.get_connection()
+        try:
+            # Insert into eviction_risk for existing instance_locations
+            params = [
+                (region, instance_type, product_description, risk_value)
+                for (
+                    region,
+                    instance_type,
+                    product_description,
+                ), risk_value in risk.items()
+            ]
+            await connection.executemany(query, params)
+
+        except Exception as e:
+            print(f"Error in insert_eviction_risk: {e}")
+        finally:
+            await AsyncpgDatabaseManager.release_connection(connection)
+
     # Getters for prices
     async def get_last_spot_price(
         self,
@@ -18,43 +44,59 @@ class AsyncSpotStorage(AbstractSpotStorage):
         # SELECTS THE LOWEST LAST PRICE FOR REGION, INSTANCE_TYPE AND PRODUCT_DESCRIPTION
         # EACH REGION, INSTANCE_TYPE AND PRODUCT_DESCRIPTION HAS AT LEAST 3 AV_ZONES
         # SO, SELECTS THE LOWEST PRICE AMONG THE 3 AV_ZONES
-        results = {}
+        results = []
         query = """
-            SELECT r.av_zone, r.spot_price
-            FROM (
+            SELECT
+                r.region, r.av_zone, r.instance_type, r.product_description,
+                r.spot_price, r.on_demand_price, r.eviction_risk
+            FROM prices r
+            WHERE r.av_zone IN (
                 SELECT DISTINCT av_zone
                 FROM region_av_zone
                 WHERE region = $1
-            ) AS zones
-            LEFT JOIN LATERAL (
-                SELECT av_zone, spot_price
-                FROM raw_spot_prices r
-                WHERE r.av_zone = zones.av_zone
-                    AND r.region = $1
-                    AND r.instance_type = $2
-                    AND r.product_description = $3
-                ORDER BY r.price_timestamp DESC
-                LIMIT 1
-            ) AS r ON true
-            ORDER BY r.spot_price ASC
+            )
+            AND r.region = $1
+            AND r.instance_type = $2
+            AND r.product_description = $3
+            ORDER BY r.spot_price_timestamp DESC, r.spot_price ASC
             LIMIT 1;
         """
-        connection = await AsyncpgDatabaseManager.get_connection()
+
+        async def run_query(query: str, args: list):
+            conn = await AsyncpgDatabaseManager.get_connection()
+            try:
+                res = await conn.fetch(query, *args)
+                return res[0]
+            except Exception as e:
+                print(f"Error in run_query, {args}: {type(e).__name__}, {e.args}")
+                raise e
+            finally:
+                await AsyncpgDatabaseManager.release_connection(conn)
+
         try:
+            tasks = []
             for region in regions:
                 for instance_type in instance_types:
                     for product in product_description:
-                        params = [region, instance_type, product]
-                        result = await connection.fetch(query, *params)
-                        print(result)
-                        results[(region, instance_type, product)] = result[0]
-        except Exception as e:
-            print(f"Error in get_last_spot_price: {e}")
-            return None
-        finally:
-            await AsyncpgDatabaseManager.release_connection(connection)
+                        args = [region, instance_type, product]
+                        task = asyncio.create_task(run_query(query, args))
+                        tasks.append(task)
 
-        return results
+            results = await asyncio.gather(*tasks)
+
+        except Exception as e:
+            print(f"Error in get_last_spot_price: {type(e).__name__}, {e.args}")
+            return results
+
+        prices = {
+            (
+                record["region"],
+                record["instance_type"],
+                record["product_description"],
+            ): record
+            for record in results
+        }
+        return prices
 
     async def get_last_price(self):
         connection = await AsyncpgDatabaseManager.get_connection()

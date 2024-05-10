@@ -1,74 +1,118 @@
 --------------SCHEMAS----------------
-CREATE TABLE IF NOT EXISTS raw_spot_prices (
+CREATE TABLE IF NOT EXISTS instance_locations (
     id                  SERIAL NOT NULL PRIMARY KEY,
     region              TEXT NOT NULL,
     av_zone             TEXT NOT NULL,
     instance_type       TEXT NOT NULL,
     product_description TEXT NOT NULL,
+
+    CONSTRAINT unique_instances UNIQUE (region, av_zone, instance_type, product_description)
+);
+CREATE INDEX IF NOT EXISTS I_reg_it_pd_instance_locations ON instance_locations (region, instance_type, product_description);
+
+
+CREATE TABLE IF NOT EXISTS spot_prices (
+    id                  BIGSERIAL NOT NULL PRIMARY KEY,
+    id_instance         INTEGER NOT NULL,
     spot_price          FLOAT NOT NULL,
-    price_timestamp     TIMESTAMP NOT NULL,
+    price_timestamp     TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     
-    CONSTRAINT unique_raw_spot_prices UNIQUE (region, av_zone, instance_type, product_description, price_timestamp),
-    CONSTRAINT raw_spot_prices_region CHECK (check_region_constraint(region)),  -- e.g. us-east-1
-    CONSTRAINT raw_spot_prices_av_zone CHECK (check_av_zone_constraint(av_zone)),  -- a single letter (e.g. a)
-    CONSTRAINT raw_spot_prices_instance_type CHECK (check_instance_type_constraint(instance_type)), 
-    CONSTRAINT raw_spot_prices_product_description CHECK (check_product_description_constraint(product_description)),  -- e.g. Linux/UNIX, windows
+    CONSTRAINT unique_spot_prices UNIQUE (id_instance, price_timestamp),
     CONSTRAINT raw_spot_prices_spot_price CHECK (spot_price > 0),
-    CONSTRAINT raw_spot_prices_price_timestamp CHECK (price_timestamp <= NOW())
+    CONSTRAINT raw_spot_prices_price_timestamp CHECK (price_timestamp <= NOW()),
+
+    FOREIGN KEY (id_instance) REFERENCES instance_locations(id)
 );
-
-CREATE MATERIALIZED VIEW IF NOT EXISTS region_av_zone AS
-SELECT DISTINCT region, av_zone
-FROM raw_spot_prices;
-
-
-CREATE TABLE IF NOT EXISTS price_retrieval (
-    price_id            INT NOT NULL,  
-    retrieval_timestamp TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
-
-    CONSTRAINT unique_price_retrieval UNIQUE (price_id, retrieval_timestamp),
-    CONSTRAINT spot_prices_retrieval_timestamp CHECK (retrieval_timestamp <= NOW())
-);
-
-CREATE OR REPLACE VIEW spot_prices AS
-SELECT
-    rsp.*,
-    pr.retrieval_timestamp
-FROM
-    price_retrieval pr
-JOIN
-    raw_spot_prices rsp ON pr.price_id = rsp.id;
+CREATE INDEX IF NOT EXISTS I_id_instance_spot_prices ON spot_prices (id_instance);
+CREATE INDEX IF NOT EXISTS I_price_timestamp_spot_prices ON spot_prices (price_timestamp);
 
 
 CREATE TABLE IF NOT EXISTS on_demand_prices(
-    region              TEXT NOT NULL,
-    instance_type       TEXT NOT NULL,
-    product_description TEXT NOT NULL,
-    on_demand_price     FLOAT,
+    id                  SERIAL NOT NULL PRIMARY KEY,
+    id_instance         INTEGER NOT NULL,
+    on_demand_price     FLOAT NOT NULL,
     
-    CONSTRAINT unique_on_demand_prices UNIQUE (region, instance_type, product_description),
-    CONSTRAINT on_demand_prices_region CHECK (check_region_constraint(region)),  -- e.g. us-east-1
-    CONSTRAINT on_demand_prices_instance_type CHECK (check_instance_type_constraint(instance_type)), 
-    CONSTRAINT on_demand_prices_product_description CHECK (check_product_description_constraint(product_description)),  -- e.g. Linux/UNIX, windows
-    CONSTRAINT on_demand_prices_on_demand_price CHECK (on_demand_price >= 0)
+    CONSTRAINT unique_on_demand_prices UNIQUE (id_instance),
+    CONSTRAINT on_demand_prices_on_demand_price CHECK (on_demand_price > 0),
+
+    FOREIGN KEY (id_instance) REFERENCES instance_locations(id)
 );
+CREATE INDEX IF NOT EXISTS I_id_instance_on_demand_prices ON on_demand_prices (id_instance);
 
 
-CREATE TABLE IF NOT EXISTS non_existent_prices (
-    spot                BOOLEAN NOT NULL DEFAULT TRUE,
-    region              TEXT NOT NULL,      -- od & sp
-    av_zone             TEXT,               -- sp
-    instance_type       TEXT NOT NULL,      -- od & sp
-    product_description TEXT NOT NULL,      -- od & sp
+CREATE TABLE IF NOT EXISTS eviction_risk (
+    id                   BIGSERIAL NOT NULL PRIMARY KEY,
+    id_instance          INTEGER NOT NULL,
+    eviction_risk        INTEGER NOT NULL,
+    risk_timestamp       TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
 
-    CONSTRAINT missing_prices_region CHECK (check_region_constraint(region)),  -- e.g. us-east-1
-    CONSTRAINT missing_prices_instance_type CHECK (check_instance_type_constraint(instance_type)),
-    CONSTRAINT missing_prices_product_description CHECK (check_product_description_constraint(product_description)),  -- e.g. Linux/UNIX, windows
-    CONSTRAINT missing_prices_spot_null CHECK (spot OR av_zone IS NULL)
+    CONSTRAINT unique_eviction_risk UNIQUE (id_instance, risk_timestamp),
+    CONSTRAINT eviction_risk_constraint CHECK (eviction_risk <= 4),
+    CONSTRAINT risk_timestamp_constraint CHECK (risk_timestamp <= NOW()),
+
+    FOREIGN KEY (id_instance) REFERENCES instance_locations(id)
 );
+CREATE INDEX IF NOT EXISTS I_id_instance_eviction_risk ON eviction_risk (id_instance);
+CREATE INDEX IF NOT EXISTS I_risk_timestamp_eviction_risk ON eviction_risk (risk_timestamp);
 
 
---------------INDEXES----------------
-CREATE INDEX IF NOT EXISTS retrieval_timestamp_index ON price_retrieval (price_id);
-CREATE INDEX IF NOT EXISTS retrieval_timestamp_index ON price_retrieval (retrieval_timestamp);
-CREATE INDEX IF NOT EXISTS price_timestamp_index ON raw_spot_prices (price_timestamp);
+-- REFRESH MATERIALIZED VIEW CONCURRENTLY prices;
+CREATE MATERIALIZED VIEW IF NOT EXISTS prices AS
+SELECT 
+    il.id AS id_instance,
+    il.region,
+    il.av_zone,
+    il.instance_type,
+    il.product_description,
+    sp.spot_price,
+    sp.price_timestamp AS spot_price_timestamp,
+    sp.id AS id_spot_price,
+    odp.on_demand_price,
+    er.id AS id_eviction_risk,
+    er.eviction_risk
+FROM 
+    instance_locations il
+LEFT JOIN 
+    spot_prices sp ON il.id = sp.id_instance
+LEFT JOIN 
+    on_demand_prices odp ON il.id = odp.id_instance
+LEFT JOIN 
+    (
+        SELECT id, id_instance, eviction_risk
+        FROM (
+            SELECT id_instance, eviction_risk,
+                   ROW_NUMBER() OVER (PARTITION BY id_instance ORDER BY risk_timestamp DESC) as rn
+            FROM eviction_risk
+            WHERE risk_timestamp <= (
+                SELECT MAX(price_timestamp) 
+                FROM spot_prices 
+                WHERE id_instance = eviction_risk.id_instance
+                )
+        ) tmp
+        WHERE rn = 1
+    ) er ON il.id = er.id_instance;
+CREATE UNIQUE INDEX I_id_spot_eviction_prices ON prices (id_spot_price, id_eviction_risk);  -- Unique index to perform REFRESH VIEW CONCURRENTLY
+CREATE INDEX IF NOT EXISTS I_reg_it_pd_prices ON prices (region, instance_type, product_description);
+CREATE INDEX IF NOT EXISTS I_spot_timestamp_prices ON prices (spot_price_timestamp);
+
+
+SELECT cron.schedule(
+  'prices',
+  '30 * * * *',
+  $CRON$ REFRESH MATERIALIZED VIEW CONCURRENTLY price; $CRON$
+);
+-- SELECT cron.unschedule('prices');
+
+
+-- REFRESH MATERIALIZED VIEW region_av_zone;
+CREATE MATERIALIZED VIEW IF NOT EXISTS region_av_zone AS
+SELECT DISTINCT region, av_zone
+FROM spot_prices;
+CREATE UNIQUE INDEX I_region_av_zone ON region_av_zone (region, av_zone);
+
+
+SELECT cron.schedule(
+  'region_av_zone',
+  '0 0 * * *',
+  $CRON$ REFRESH MATERIALIZED VIEW region_av_zone; $CRON$
+);

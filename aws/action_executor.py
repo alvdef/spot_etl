@@ -2,6 +2,7 @@ from typing import List, Optional
 import os
 import boto3
 from datetime import datetime
+from dotenv import load_dotenv
 
 from aws.exceptions import (
     InvalidParameterValueError,
@@ -10,9 +11,6 @@ from aws.exceptions import (
     InsufficientInstanceCapacityError,
 )
 
-IMAGE_ID = "ami-06a73b48ce8100469"
-TEMPLATE_SPEC_NAME = "spot-stress-test"
-
 
 class S3Manager:
     def __init__(self, region: Optional[str] = None):
@@ -20,7 +18,7 @@ class S3Manager:
             boto3.client("s3", region_name=region) if region else boto3.client("s3")
         )
 
-    def upload_file(self, bucket: str, key: str, data: str) -> dict:
+    def upload_file(self, bucket: str, key: str, data: str) -> Optional[dict]:
         """
         Uploads a file to the specified S3 bucket.
 
@@ -35,7 +33,7 @@ class S3Manager:
         """
         self.s3.put_object(Body=data, Bucket=bucket, Key=key)
 
-    def get_object(self, bucket: str, key: str) -> dict:
+    def get_object(self, bucket: str, key: str) -> Optional[dict]:
         """
         Retrieves an object from the specified S3 bucket.
 
@@ -47,7 +45,7 @@ class S3Manager:
             dict: The response from the S3 API.
 
         """
-        self.s3.get_object(bucket, key)
+        self.s3.get_object(Bucket=bucket, Key=key)
 
     def download_all_objects(self, bucket: str, download_dir: str) -> List[str]:
         """
@@ -83,7 +81,7 @@ class S3Manager:
 
         """
         response = self.s3.list_objects_v2(Bucket=bucket)
-        return response["Contents"] if "Contents" in response else []
+        return response["Contents"] if "Contents" in response else []  # type: ignore
 
     def delete_file(self, bucket: str, key: str) -> None:
         """
@@ -116,6 +114,16 @@ class S3Manager:
 
 class SpotFleetManager:
     def __init__(self, region: Optional[str] = None):
+        load_dotenv()
+
+        self.IMAGE_ID = os.getenv("IMAGE_ID")
+        if self.IMAGE_ID is None:
+            raise BaseException("Missing IMAGE_ID env var.")
+
+        self.TEMPLATE_SPEC_NAME = os.getenv("TEMPLATE_SPEC_NAME")
+        if self.TEMPLATE_SPEC_NAME is None:
+            raise BaseException("Missing TEMPLATE_SPEC_NAME env var.")
+
         self.ec2 = (
             boto3.client("ec2", region_name=region) if region else boto3.client("ec2")
         )
@@ -125,12 +133,12 @@ class SpotFleetManager:
     def __format_instance_details(instance: dict) -> dict:
         return {
             "Timestamp": datetime.now().isoformat(),
-            "InstanceIds": instance["InstanceIds"],
-            "InstanceType": instance["InstanceType"],
-            "AvailabilityZone": instance["LaunchTemplateAndOverrides"]["Overrides"][
-                "AvailabilityZone"
-            ],
-            "Lifecycle": instance["Lifecycle"],
+            "InstanceIds": instance.get("InstanceIds", []),
+            "InstanceType": instance.get("InstanceType", "N/A"),
+            "AvailabilityZone": instance.get("LaunchTemplateAndOverrides", {})
+            .get("Overrides", {})
+            .get("AvailabilityZone", "N/A"),
+            "Lifecycle": instance.get("Lifecycle", "N/A"),
         }
 
     def create_spot_fleet(
@@ -182,22 +190,27 @@ class SpotFleetManager:
             LaunchTemplateConfigs=[
                 {
                     "LaunchTemplateSpecification": {
-                        "LaunchTemplateName": TEMPLATE_SPEC_NAME,
+                        "LaunchTemplateName": self.TEMPLATE_SPEC_NAME,
                         "Version": "$Latest",
                     },
                     "Overrides": [
                         {
-                            "ImageId": IMAGE_ID,
-                            "InstanceType": instance_type,
+                            "ImageId": self.IMAGE_ID,
+                            "InstanceType": instance_type,  # type: ignore
                             "AvailabilityZone": availability_zone,
                         }
                     ],
                 }
             ],
-            TagSpecifications=[{"ResourceType": "instance", "Tags": tags}],
+            TagSpecifications=[{"ResourceType": "instance", "Tags": tags}],  # type: ignore
         )
         if fleet_launch_response["Errors"]:
             for error in fleet_launch_response["Errors"]:
+                if "ErrorMessage" not in error:
+                    raise Exception("An error occurred while creating the spot fleet.")
+                if "ErrorCode" not in error:
+                    raise Exception(error["ErrorMessage"])
+
                 if error["ErrorCode"] == "UnfulfillableCapacity":
                     raise UnfulfillableCapacityError(error["ErrorMessage"])
 
@@ -213,15 +226,21 @@ class SpotFleetManager:
                     print(error["ErrorCode"])
                     raise Exception(f"{error['ErrorCode']}: {error['ErrorMessage']}")
 
-        vcpu_per_instance = self.ec2.describe_instance_types(
-            InstanceTypes=[instance_type]
-        )["InstanceTypes"][0]["VCpuInfo"]["DefaultVCpus"]
+        response = self.ec2.describe_instance_types(InstanceTypes=[instance_type])  # type: ignore
+        vcpu_per_instance = (
+            response.get("InstanceTypes", [{}])[0]
+            .get("VCpuInfo", {})
+            .get("DefaultVCpus", 0)
+        )
         fleet_details = {
             "FleetId": fleet_launch_response["FleetId"],
             "Tags": tags,
             "FullfilledCapacity": num_spots,
             "NumVCpus": num_spots * vcpu_per_instance,
-            **self.__format_instance_details(fleet_launch_response["Instances"][0]),
+            # **self.__format_instance_details(fleet_launch_response["Instances"][0]),
+            **self.__format_instance_details(
+                vars(fleet_launch_response.get("Instances", [{}])[0])
+            ),
         }
         return fleet_details
 
@@ -240,15 +259,18 @@ class SpotFleetManager:
 
         fleet_info = response["Fleets"][0]
         fleet_details = {
-            "FleetId": fleet_info["FleetId"],
-            "ActivityStatus": fleet_info["ActivityStatus"],
-            "FleetState": fleet_info["FleetState"],
-            "FulfilledCapacity": int(fleet_info["FulfilledCapacity"]),
+            "FleetId": fleet_info.get("FleetId", "N/A"),
+            "ActivityStatus": fleet_info.get("ActivityStatus", "N/A"),
+            "FleetState": fleet_info.get("FleetState", "N/A"),
+            "FulfilledCapacity": int(fleet_info.get("FulfilledCapacity", 0)),
             "TargetCapacity": int(
-                fleet_info["TargetCapacitySpecification"]["SpotTargetCapacity"]
+                fleet_info.get("TargetCapacitySpecification", {}).get(
+                    "SpotTargetCapacity", 0
+                )
             ),
-            **self.__format_instance_details(response["Instances"][0]),
-            "Errors": fleet_info["Errors"],
+            # **self.__format_instance_details(response["Instances"][0]),
+            **self.__format_instance_details(response.get("Instances", [{}])[0]),
+            "Errors": fleet_info.get("Errors", []),
         }
         return fleet_details
 

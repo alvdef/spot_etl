@@ -41,7 +41,7 @@ def load_dataframes() -> Tuple[pd.DataFrame, pd.DataFrame]:
     dir = tempfile.mkdtemp(dir="data")
     try:
         # Download all files from the bucket
-        # downloaded_files = aws_executor.download_all_objects(BUCKET_NAME, dir)
+        downloaded_files = aws_executor.download_all_objects(BUCKET_NAME, dir)
         downloaded_files = glob.glob("/home/ubuntu/spot/data/tmpuf67gf5t/*/*")
         print(f"Downloaded {len(downloaded_files)} files. Loading in dataframes...")
 

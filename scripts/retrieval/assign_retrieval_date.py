@@ -3,10 +3,9 @@ from collections import defaultdict
 import pytz
 import argparse
 from datetime import datetime, timedelta, timezone
-from pandas import date_range
 
 from database import AbstractSpotStorage, Psycopg2DatabaseManager, SyncSpotStorage
-from scripts.script_utils import handle_dates
+from scripts.script_utils import handle_dates, date_range
 
 
 def complete_data(
@@ -15,7 +14,7 @@ def complete_data(
     try:
         timestamps = [
             timestamp.astimezone(pytz.utc)
-            for timestamp in date_range(start=start_time, end=end_time, freq="h")
+            for timestamp in date_range(start=start_time, end=end_time)
         ]
         print(
             f"Complete. {timestamps[0]} -- {timestamps[-1]}. Total: {len(timestamps)}"

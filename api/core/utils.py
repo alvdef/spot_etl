@@ -7,6 +7,10 @@ from collections import defaultdict
 from core.exceptions import CREDENTIALS_EXCEPTION
 
 
+def ceil(a: int, b: int) -> int:
+    return -(-a // b)
+
+
 def format_data_for_graphing(prices: List[Tuple]) -> Dict[str, List]:
     # Initialize the data structure
     data = {"datasets": []}

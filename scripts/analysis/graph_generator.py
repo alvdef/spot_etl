@@ -35,6 +35,8 @@ def build_line_graph(prices, it, region):
 
 def region_prices(region: str, start_time: datetime, end_time: datetime):
     storage = SyncSpotStorage()
+    pass
+    # TODO: TEST GETTERS
     av_zones = storage.get_av_zones(region)
     instance_types = storage.get_instance_types(spot=True, region=region)
     folder_name = "pdfs"

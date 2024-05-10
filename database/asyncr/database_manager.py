@@ -1,5 +1,6 @@
 import asyncio
 import os
+from typing import Union
 from dotenv import load_dotenv
 import asyncpg
 
@@ -24,17 +25,21 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
                 "database": str(os.getenv("DB_NAME")),
                 "port": str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432,
             }
-            print(f"DatabaseManager initialized with params: {cls._db_params}")
+
         except Exception as e:
             print(f"Error loading environment variables: {e}")
-            raise Exception(f"Error loading environment variables. {cls._db_params}")
+            raise e
 
         if pool:
             try:
                 cls._pool = await asyncpg.create_pool(
-                    **cls._db_params, min_size=2, max_size=6
+                    **cls._db_params,
+                    min_size=2,
+                    max_size=6,
+                    connection_class=asyncpg.Connection,
                 )
                 print(f"DatabaseManager initialized. {cls._pool}")
+                # await cls.setup_model()
 
             except ConnectionRefusedError as e:
                 print("Connection refused.")
@@ -65,21 +70,26 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
         print("Database setup complete.")
 
     @classmethod
-    async def get_connection(cls) -> asyncpg.connection.Connection:
+    async def get_connection(
+        cls,
+    ) -> Union[asyncpg.connection.Connection, asyncpg.pool.PoolConnectionProxy]:
         if cls._pooled:
-            print(f"Getting connection from pool: {cls._pool}")
             if not isinstance(cls._pool, asyncpg.pool.Pool):
                 raise Exception("DatabaseManager not initialized.")
-            conn = await cls._pool.acquire()
+            conn = await cls._pool._acquire(20)
         else:
             print(f"Getting connection: {cls._db_params}")
             conn = await asyncpg.connect(**cls._db_params)
         return conn
 
     @classmethod
-    async def release_connection(cls, connection: asyncpg.connection.Connection):
+    async def release_connection(
+        cls,
+        connection: Union[
+            asyncpg.connection.Connection, asyncpg.pool.PoolConnectionProxy
+        ],
+    ):
         if cls._pooled:
-            print(f"Releasing connection: {connection}")
             if not isinstance(cls._pool, asyncpg.pool.Pool):
                 raise Exception("DatabaseManager not initialized.")
             await cls._pool.release(connection)

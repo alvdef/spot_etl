@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 import jwt
 from datetime import datetime, timedelta
 
-from models.auth import UserToken
+from models.api import UserToken
 
 load_dotenv()
 

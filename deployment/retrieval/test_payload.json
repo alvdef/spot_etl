@@ -1,0 +1,13 @@
+{
+    "version": "0",
+    "id": "d41827ec-6163-b448-7c6e-125f69e2fac4",
+    "detail-type": "Scheduled Event",
+    "source": "aws.events",
+    "account": "REDACTED_AWS_ACCOUNT",
+    "time": "2024-05-08T09:40:00Z",
+    "region": "us-east-1",
+    "resources": [
+        "arn:aws:events:us-east-1:REDACTED_AWS_ACCOUNT:rule/retrieval-trigger"
+    ],
+    "detail": {}
+}

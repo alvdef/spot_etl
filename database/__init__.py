@@ -5,7 +5,6 @@ from .asyncr.app_storage import AsyncAppStorage, AsyncStorageError
 from .asyncr.spot_storage import AsyncSpotStorage
 
 from .sync.database_manager import Psycopg2DatabaseManager
-from .sync.app_storage import SyncAppStorage
 from .sync.spot_storage import SyncSpotStorage
 
 
@@ -18,6 +17,5 @@ __all__ = [
     "AsyncStorageError",
     "AsyncSpotStorage",
     "Psycopg2DatabaseManager",
-    "SyncAppStorage",
     "SyncSpotStorage",
 ]

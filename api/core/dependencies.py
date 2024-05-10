@@ -1,3 +1,4 @@
+import os
 from typing import Annotated, Dict, List, Union
 from fastapi import Depends
 from fastapi.security import OAuth2AuthorizationCodeBearer
@@ -67,3 +68,7 @@ def admin_role(user_token: str = Depends(get_roles)) -> bool:
         raise ROLE_EXCEPTION
 
     return "admin" in user_token
+
+
+def provision_post_role(token: str) -> bool:
+    return token == os.getenv("PROVISION_POST_PASSWORD")

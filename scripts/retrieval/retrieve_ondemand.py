@@ -1,29 +1,13 @@
-import argparse
 import json
-from typing import Union
 from datetime import datetime, timezone
 
 from aws import AWSInfoRetriever
-from database import Psycopg2DatabaseManager, SyncSpotStorage
-from scripts.script_utils import handle_dates
-
-
-def retrieval_on_demand(storage, regions: list):
-    ec2_reg = AWSInfoRetriever()
-    on_demand_prices = ec2_reg.on_demand_prices(regions)
-    print(
-        f"Retrieved {len(on_demand_prices)} on demand prices. Inserting into database."
-    )
-    storage.insert_on_demand_prices(on_demand_prices)
-
-    return len(on_demand_prices)
+from database import SyncSpotStorage, Psycopg2DatabaseManager
 
 
 def main(
-    start_time: Union[datetime, bool],
-    end_time: Union[datetime, bool],
     task_id: str = "",
-) -> str:
+) -> bool:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -36,12 +20,6 @@ def main(
     """
 
     print(f"Starting at {datetime.now(tz=timezone.utc)} for {task_id}")
-    start_time, end_time = handle_dates(start_time, end_time)
-
-    if start_time >= end_time:
-        print("Start time is greater than end time")
-        return False
-
     try:
         Psycopg2DatabaseManager.initialize()
         storage = SyncSpotStorage()
@@ -50,10 +28,12 @@ def main(
         regions = ec2_info.regions
         print(f"Got the following regions: {regions}")
 
-        print("Retrieving on demand prices")
-        num_prices = retrieval_on_demand(storage, regions)
+        prices = ec2_info.fetch_on_demand_prices(regions)
+        num_inserted = storage.insert_on_demand_prices(prices)
 
-        print(f"Retrieved {num_prices} on demand prices.")
+        print(
+            f"Retrieval finish. {len(regions)} regions -- {len(prices)} prices -- {num_inserted} inserted. "
+        )
         return True
 
     except Exception as e:
@@ -63,19 +43,8 @@ def main(
 
 def lambda_handler(event, context):
     task_id = event.get("id", "default")
-    start = event.get("start_time", False)
-    end = event.get("end_time", False)
 
-    start_time = (
-        datetime.strptime(start, "%Y-%m-%d-%H").astimezone(timezone.utc)
-        if start
-        else False
-    )
-    end_time = (
-        datetime.strptime(end, "%Y-%m-%d-%H").astimezone(timezone.utc) if end else False
-    )
-
-    result = main(start_time, end_time, task_id)
+    result = main(task_id)
 
     if result is False:
         return {
@@ -87,35 +56,7 @@ def lambda_handler(event, context):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "-s",
-        "--start",
-        type=str,
-        help="start time in format YYYY-MM-DD-HH. Required if -e (--end) is used.",
-    )
-    parser.add_argument(
-        "-e", "--end", type=str, help="end time in format YYYY-MM-DD-HH"
-    )
-    args = parser.parse_args()
-
-    if not args.start and args.end:
-        exit(1)
-
-    start_time, end_time = False, False
-    if args.start:
-        if not args.end:
-            end_time = datetime.now(tz=timezone.utc)
-        else:
-            end_time = datetime.strptime(args.end, "%Y-%m-%d-%H").astimezone(
-                timezone.utc
-            )
-
-        start_time = datetime.strptime(args.start, "%Y-%m-%d-%H").astimezone(
-            timezone.utc
-        )
-
-    if not main(start_time, end_time):
+    if not main():
         # main returned False -> something went wrong
         exit(1)
 

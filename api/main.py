@@ -8,7 +8,7 @@ from mangum import Mangum
 
 from database import AsyncpgDatabaseManager
 
-from routers import get_spot, get_ondemand, task, provision
+from routers import get_spot, get_ondemand, provision
 from core.dependencies import data_role
 from auth import local_router
 
@@ -20,13 +20,14 @@ load_dotenv()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await AsyncpgDatabaseManager.initialize(pool=False)
+    await AsyncpgDatabaseManager.initialize()
     yield
     await AsyncpgDatabaseManager.close()
 
 
 app = FastAPI(
     lifespan=lifespan,
+    root_path="/prod",
     servers=[
         {"url": "http://localhost:8000", "description": "Local Development"},
         {
@@ -46,7 +47,6 @@ app.add_middleware(
 
 
 app.include_router(local_router)
-app.include_router(task.router)
 app.include_router(get_spot.router)
 app.include_router(get_ondemand.router)
 app.include_router(provision.router)

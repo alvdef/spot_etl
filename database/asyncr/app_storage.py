@@ -57,7 +57,7 @@ class AsyncAppStorage(AbstractAppStorage):
         try:
             async with connection.transaction():
                 query = """
-                    UPDATE task_logs SET status=$1::task_status exec_finish = NOW() AT TIME ZONE 'UTC'
+                    UPDATE task_logs SET status=$1::task_status, exec_finish = NOW() AT TIME ZONE 'UTC'
                     WHERE user_id=$2 AND id=$3"
                 """
                 await connection.execute(query, status, user_id, task_id)

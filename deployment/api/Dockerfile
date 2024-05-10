@@ -15,7 +15,7 @@ RUN mkdir -p ${FUNCTION_DIR}
 COPY api ${FUNCTION_DIR}
 COPY aws ${FUNCTION_DIR}/aws
 COPY database ${FUNCTION_DIR}/database
-COPY api_tasks ${FUNCTION_DIR}/api_tasks
+COPY models ${FUNCTION_DIR}/models
 COPY .env.remote ${FUNCTION_DIR}/.env
 
 COPY deployment/api/api_requirements.txt ${FUNCTION_DIR}

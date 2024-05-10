@@ -74,7 +74,7 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             cls.release_connection(connection)
 
     @classmethod
-    def release_connection(cls, connection):
+    def release_connection(cls, connection: psycopg2.extensions.connection):
         if cls._pooled:
             if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
                 raise Exception("DatabaseManager not initialized.")
@@ -83,7 +83,7 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             connection.close()
 
     @classmethod
-    def get_connection(cls):
+    def get_connection(cls) -> psycopg2.extensions.connection:
         if cls._pooled:
             if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
                 raise Exception("DatabaseManager not initialized.")

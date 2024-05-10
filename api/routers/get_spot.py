@@ -7,7 +7,7 @@ from database import AsyncSpotStorage
 from core.dependencies import data_role
 from core.exceptions import INTERNAL_SERVER_EXCEPTION, NOT_FOUND_DB_EXCEPTION
 from core.utils import format_data_for_graphing
-from models.info import SpotPriceResponse
+from models.api import SpotPriceResponse
 
 
 router = APIRouter(

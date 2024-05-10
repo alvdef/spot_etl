@@ -1,39 +1,29 @@
 from typing import Dict, List, Optional, Tuple, Union
-from abc import abstractmethod, ABC
-
+from abc import ABC
 from datetime import datetime
+
+from models import RawSpotPrice
+from models.index import OnDemandPrice
 
 
 class AbstractSpotStorage(ABC):
-    @abstractmethod
-    def get_last_price(
-        self,
-    ) -> Tuple[int, str, str, str, str, float, datetime, datetime]:
-        """Retrieves a price of the last batch of timestamps from the data storage.
+    def get_last_retrieval_timestamp(self) -> Optional[datetime]:
+        """Retrieves the timestamp of the last retrieval of spot prices from the data storage on the logs.
 
         Returns:
-        - tuple: A tuple containing the following fields:
-            - id(str): Id of the price in the database.
-            - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
-            - availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
-            - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
-            - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
-            - spot_price (float): The spot price observed. (e.g. 0.012345)
-            - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
-            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
+            Optional[datetime]: The timestamp of the last retrieval of spot prices. None if there is no data.
         """
+        pass
 
-    @abstractmethod
     def get_spot_prices(
         self,
-        region: Optional[str] = None,
-        av_zone: Optional[str] = None,
-        instance_type: Optional[str] = None,
-        product_description: Optional[str] = None,
-        spot_price: Optional[float] = None,
+        regions: Optional[List[str]] = None,
+        av_zones: Optional[List[str]] = None,
+        instance_types: Optional[List[str]] = None,
+        product_descriptions: Optional[List[str]] = None,
         price_timestamp: Optional[Tuple[datetime, datetime]] = None,
         retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
-    ) -> List[Tuple[int, str, str, str, str, float, datetime, datetime]]:
+    ) -> List[RawSpotPrice]:
         """Retrieves spot price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
         The data is returned as a list of tuples, where each tuple represents a row in the data storage.
 
@@ -42,31 +32,27 @@ class AbstractSpotStorage(ABC):
         - availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
         - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
         - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
-        - spot_price (float): The spot price observed. (e.g. 0.012345)
         - price_timestamp (tuple[datetime, datetime]): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00). First element is the start time, second element is the end time.
         - retreival_timestamp (tuple[datetime, datetime]): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00). First element is the start time, second element is the end time.
 
         Returns:
         - list[tuple]: A list of tuples containing the retrieved data. Each tuple contains the following fields:
-            - id(str): Id of the price in the database.
             - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
             - availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
             - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
             - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
             - spot_price (float): The spot price observed. (e.g. 0.012345)
             - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
-            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
         """
-        pass
+        return []
 
-    @abstractmethod
     def get_on_demand_prices(
         self,
         region: Optional[str] = None,
         instance_type: Optional[str] = None,
         product_description: Optional[str] = None,
         spot_price: Optional[float] = None,
-    ) -> List[Tuple[int, str, str, str, float]]:
+    ) -> List[OnDemandPrice]:
         """Retrieves on-demand price data from the data storage. If None is passed for any of the parameters, that parameter is ignored.
         The data is returned as a list of tuples, where each tuple represents a row in the data storage.
 
@@ -78,59 +64,13 @@ class AbstractSpotStorage(ABC):
 
         Returns:
         - list[tuple]: A list of tuples containing the retrieved data. Each tuple contains the following fields:
-            - id(str): Id of the price in the database.
             - region (str): The AWS region where the price was observed. (e.g. us-east-1)
             - instance_type (str): The type of EC2 instance for which the price was observed. (e.g. m5.large)
             - product_description (str): A description of the product associated with the price. (e.g. Linux/UNIX)
             - spot_price (float): The spot price observed. (e.g. 0.012345)
         """
-        pass
+        return []
 
-    @abstractmethod
-    def get_spot_price_curation(
-        self, start: datetime
-    ) -> List[Tuple[int, str, str, str, str, datetime]]:
-        """Gets the prices that were retreived between start and start+1h. Those are the prices that will be curated.
-
-        Parameters:
-        - start (datetime): The timestamp for which the retreival_timestamp will be determined
-
-        Returns
-        - last_prices(list): list of (id, region, av_zone, instance_type, product_description) tuples. These are the prices
-        that were just retreived.
-        """
-        pass
-
-    @abstractmethod
-    def get_non_existent_prices(
-        self, spot: bool, region: Optional[str] = None
-    ) -> List[Tuple]:
-        """Returns a list of prices that could not be retrieved from the AWS EC2 price api. It is assumed that those
-        do not exist.
-
-        Parameters:
-        - spot (bool): Whether to fetch the non existent spot prices or the on-demand prices.
-        - region (str): Region to get the non exitent tuples from. Can be None.
-
-        Returns:
-        - non_existent_prices(list): list of prices that could not be retreived using the AWS EC2 api.
-        """
-        pass
-
-    # @abstractmethod
-    def insert_non_existent_prices(self, prices: List[Tuple], spot: bool) -> int:
-        """Inserts a list of prices that could not be retreived from the AWS EC2 price api.
-
-        Parameters:
-        - prices (list): list of tuples to insert.
-        - spot (bool): whether the prices are spot or on-demand.
-
-        Returns:
-        - num_tuples(int): number of tuples that were inserted into the database.
-        """
-        pass
-
-    @abstractmethod
     def get_regions(self, spot: Optional[bool] = None) -> List[str]:
         """Retrieves a list of regions for which there are prices in the database.
 
@@ -140,9 +80,8 @@ class AbstractSpotStorage(ABC):
         Returns:
         - regions(list): list of regions for which there are prices in the database.
         """
-        pass
+        return []
 
-    @abstractmethod
     def get_av_zones(self, region: str) -> List[str]:
         """Retrieves a list of availability zones for which there are prices in the database for the given region.
 
@@ -152,9 +91,8 @@ class AbstractSpotStorage(ABC):
         Returns:
         - list[str]: list of availability zones for which there are prices in the database.
         """
-        pass
+        return []
 
-    @abstractmethod
     def get_all_av_zones(self) -> Dict[str, List[str]]:
         """Retrieves a dictionary of availability zones divided by region for which there are prices in the database.
 
@@ -163,7 +101,6 @@ class AbstractSpotStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def get_instance_types(self, spot: bool, region: Optional[str] = None) -> List[str]:
         """Retrieves a list of instance types for which there are prices in the database.
 
@@ -174,9 +111,8 @@ class AbstractSpotStorage(ABC):
         Returns:
         - list[str]: list of instance types for which there are prices in the database.
         """
-        pass
+        return []
 
-    @abstractmethod
     def get_product_descriptions(
         self, spot: bool, region: Optional[str] = None
     ) -> List[str]:
@@ -189,9 +125,8 @@ class AbstractSpotStorage(ABC):
         Returns:
         - list[str]: list of product descriptions for which there are prices in the database.
         """
-        pass
+        return []
 
-    @abstractmethod
     def get_num_prices(self, spot: bool, region: Optional[str] = None) -> int:
         """Retrieves the number of prices in the database.
 
@@ -202,9 +137,8 @@ class AbstractSpotStorage(ABC):
         Returns:
         - int: number of prices in the database.
         """
-        pass
+        return -1
 
-    @abstractmethod
     def attributes_one_region(
         self, region: str, spot: bool
     ) -> Dict[str, Union[int, List[str]]]:
@@ -219,7 +153,6 @@ class AbstractSpotStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def attributes_all_regions(self, spot: bool) -> Dict[str, Dict]:
         """Retrieves the attributes of all regions. Includes number of prices, availability zones, instance types and product descriptions.
 
@@ -231,7 +164,6 @@ class AbstractSpotStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def attributes_general(self, spot: bool) -> Dict[str, List[str]]:
         """Retrieves the attributes of the dataset. Includes regions, instance types and product descriptions.
 
@@ -244,7 +176,7 @@ class AbstractSpotStorage(ABC):
         pass
 
     # @abstractmethod
-    def insert_on_demand_prices(self, prices: List[Tuple]) -> int:
+    def insert_on_demand_prices(self, prices: List[OnDemandPrice]) -> int:
         """Inserts a list of on-demand prices into the database.
 
         Parameters:
@@ -257,23 +189,10 @@ class AbstractSpotStorage(ABC):
         Returns:
         - num_prices(int): number of prices that were inserted into the database.
         """
-        pass
+        return -1
 
     # @abstractmethod
-    def insert_curated_ids(self, ids: List[int], timestamp: datetime) -> int:
-        """Associates "timestamp" with the list of ids.
-
-        Parameters:
-        - ids (list[int]): ids of spot_prices that have to be associated with a retreival_timestamp.
-        - timestamp (datetime): timestamp to be associated with each price (retreival_timestamp).
-
-        Returns:
-        - num_rows(int): number of rows that were inserted into the database.
-        """
-        pass
-
-    # @abstractmethod
-    def insert_spot_prices(self, region: str, spot_array: List[Tuple]) -> int:
+    def insert_spot_prices(self, region: str, spot_array: List[RawSpotPrice]) -> int:
         """Inserts a list of spot price data into the database.
         Accepts prices with and without retrieval timestamp.
 
@@ -291,8 +210,49 @@ class AbstractSpotStorage(ABC):
         Returns:
         - int: The number of rows inserted if the data was successfully inserted. None if an error occurred.
         """
+        return -1
+
+    def insert_new_task(
+        self,
+        task: str,
+        user_id: Optional[str] = None,
+        ip: Optional[str] = None,
+        task_id: Optional[str] = None,
+    ) -> str:
+        """Creates a new task in the database. Returns the task id.
+
+        Parameters:
+        - task (str): type of task. (e.g. 'retrieval', 'control', 'analysis')
+        - user_id (str): identifier of the user who created the task
+        - ip (str): ip address of the user who requested the task
+        - task_id (str): identifier of the task
+
+        Returns:
+        - str: id of the created task
+        """
+        return ""
+
+    # @abstractmethod
+    def insert_retrieval_log(
+        self, task_id: str, log: dict, start_time: datetime, end_time: datetime
+    ) -> None:
+        """Writes the retrieval log to the database relative to one region. This include a register for each region's number of insertions,
+        new prices, availability zones and instance types. The log includes the starting and ending timestamp of the session.
+
+        Parameters:
+        - task_id (str): The id of the task that generated the log.
+        - log (dict): A dictionary containing the retrieval log.
+            - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
+            - num_insertions (int): The number of rows inserted into the database.
+            - num_new_prices (int): The number of new spot prices inserted into the database.
+            - num_az (int): The number of availability zones in the region.
+            - num_instance_types (int): The number of instance types in the region.
+        - start_time (datetime): The start time of the retrieval.
+        - end_time (datetime): The end time of the retrieval.
+        """
         pass
 
+    # ---------- DEPRICATED ------------
     # @abstractmethod
     def insert_price_stats(self, stats: List[Tuple]) -> Tuple[str, int]:
         """Inserts the statistics generated for a group of prices.
@@ -343,26 +303,6 @@ class AbstractSpotStorage(ABC):
         pass
 
     # @abstractmethod
-    def insert_retrieval_log(
-        self, task_id: str, log: dict, start_time: datetime, end_time: datetime
-    ) -> None:
-        """Writes the retrieval log to the database relative to one region. This include a register for each region's number of insertions,
-        new prices, availability zones and instance types. The log includes the starting and ending timestamp of the session.
-
-        Parameters:
-        - task_id (str): The id of the task that generated the log.
-        - log (dict): A dictionary containing the retrieval log.
-            - region (str): The name of the region where the spot price data was observed. (e.g. us-east-1)
-            - num_insertions (int): The number of rows inserted into the database.
-            - num_new_prices (int): The number of new spot prices inserted into the database.
-            - num_az (int): The number of availability zones in the region.
-            - num_instance_types (int): The number of instance types in the region.
-        - start_time (datetime): The start time of the retrieval.
-        - end_time (datetime): The end time of the retrieval.
-        """
-        pass
-
-    # @abstractmethod
     def insert_non_existent_prices_log(
         self, task_id: str, region: str, stats: dict, start_time: datetime, spot: bool
     ) -> None:
@@ -382,9 +322,82 @@ class AbstractSpotStorage(ABC):
         """
         pass
 
+    # @abstractmethod
+    def insert_curated_ids(self, ids: List[int], timestamp: datetime) -> int:
+        """Associates "timestamp" with the list of ids.
+
+        Parameters:
+        - ids (list[int]): ids of spot_prices that have to be associated with a retreival_timestamp.
+        - timestamp (datetime): timestamp to be associated with each price (retreival_timestamp).
+
+        Returns:
+        - num_rows(int): number of rows that were inserted into the database.
+        """
+        pass
+
+    def get_last_price(
+        self,
+    ) -> Tuple[int, str, str, str, str, float, datetime, datetime]:
+        """Retrieves a price of the last batch of timestamps from the data storage.
+
+        Returns:
+        - tuple: A tuple containing the following fields:
+            - id(str): Id of the price in the database.
+            - region (str): The AWS region where the spot price was observed. (e.g. us-east-1)
+            - availability_zone (str): The availability zone where the spot price was observed. (e.g. a)
+            - instance_type (str): The type of EC2 instance for which the spot price was observed. (e.g. m5.large)
+            - product_description (str): A description of the product associated with the spot price. (e.g. Linux/UNIX)
+            - spot_price (float): The spot price observed. (e.g. 0.012345)
+            - price_timestamp (datetime): The timestamp when the spot price was observed. (e.g. 2020-01-01 00:00:00)
+            - retrieval_timestamp (datetime): The timestamp when the spot price data was retrieved. (e.g. 2020-01-01 00:00:00)
+        """
+        pass
+
+    # @abstractmethod
+    def get_spot_price_curation(
+        self, start: datetime
+    ) -> List[Tuple[int, str, str, str, str, datetime]]:
+        """Gets the prices that were retreived between start and start+1h. Those are the prices that will be curated.
+
+        Parameters:
+        - start (datetime): The timestamp for which the retreival_timestamp will be determined
+
+        Returns
+        - last_prices(list): list of (id, region, av_zone, instance_type, product_description) tuples. These are the prices
+        that were just retreived.
+        """
+        pass
+
+    def get_non_existent_prices(
+        self, spot: bool, region: Optional[str] = None
+    ) -> List[Tuple]:
+        """Returns a list of prices that could not be retrieved from the AWS EC2 price api. It is assumed that those
+        do not exist.
+
+        Parameters:
+        - spot (bool): Whether to fetch the non existent spot prices or the on-demand prices.
+        - region (str): Region to get the non exitent tuples from. Can be None.
+
+        Returns:
+        - non_existent_prices(list): list of prices that could not be retreived using the AWS EC2 api.
+        """
+        pass
+
+    # @abstractmethod
+    def insert_non_existent_prices(self, prices: List[Tuple], spot: bool) -> int:
+        """Inserts a list of prices that could not be retreived from the AWS EC2 price api.
+
+        Parameters:
+        - prices (list): list of tuples to insert.
+        - spot (bool): whether the prices are spot or on-demand.
+
+        Returns:
+        - num_tuples(int): number of tuples that were inserted into the database.
+        """
+        pass
+
 
 class AbstractAppStorage(ABC):
-    @abstractmethod
     def new_task(self, user_id: str, task: str, ip: str) -> str:
         """Creates a new task in the database. Returns the task id.
 
@@ -398,7 +411,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def get_task_status(self, user_id: str, task_id: str) -> tuple:
         """Gets the status of a task from the database.
 
@@ -412,7 +424,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def update_task_status(self, user_id: str, task_id: str, status: str) -> None:
         """Updates the status of a task in the database.
         NOTICE: adds exec_finish timestamp to the task. Might be changed in the future.
@@ -424,7 +435,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def create_user(
         self, email: str, password: str, roles: Optional[List[str]] = None
     ) -> Tuple:
@@ -439,7 +449,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def update_user_role(self, email: str, roles: List[str]) -> Tuple:
         """Creates a new user in the database. Returns the user data.
 
@@ -452,7 +461,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def get_user(self, email: str) -> Optional[Tuple]:
         """Gets the user data from the database.
 
@@ -464,7 +472,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def get_user_by_id(self, id: str) -> Optional[Tuple]:
         """Gets the user data from the database.
 
@@ -476,7 +483,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def get_role(self, email: str) -> Optional[Tuple]:
         """Gets the role of a user from the database.
 
@@ -488,7 +494,6 @@ class AbstractAppStorage(ABC):
         """
         pass
 
-    @abstractmethod
     def activate_user(self, email: str) -> Optional[Dict]:
         """Activates a user in the database.
 
@@ -503,25 +508,21 @@ class AbstractAppStorage(ABC):
 
 class AbstractDatabaseManager(ABC):
     @classmethod
-    @abstractmethod
     def initialize(cls):
         """Initializes the database manager."""
         pass
 
     @classmethod
-    @abstractmethod
     def setup_model(cls):
         """Sets up the database model. Runs once on startup to assure the database is set up correctly."""
         pass
 
     @classmethod
-    @abstractmethod
     def release_connection(cls, connection):
         """Releases the connection back."""
         pass
 
     @classmethod
-    @abstractmethod
     def get_connection(cls):
         """Gets a connection to the database."""
         pass

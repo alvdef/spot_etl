@@ -7,3 +7,4 @@ wget
 asyncpg
 python-dotenv
 email_validator
+aiohttp

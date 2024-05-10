@@ -1,18 +1,21 @@
+import json
+import os
 from typing import Optional, Union
-from fastapi import APIRouter, Depends, HTTPException, Query
+import uuid
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from aws import AWSInfoRetriever
-from database import AsyncSpotStorage
+from aws import AWSInfoRetriever, AwsInfoRetrievalError
+from aws.action_executor import AWSActionExecutor
+from database import AsyncSpotStorage, AsyncStorageError
 
-from aws.exceptions import AwsInfoRetrievalError
-from core.dependencies import data_role
+from models.api import InstanceArchitecture, Region
+from core.dependencies import data_role, provision_post_role
 from core.exceptions import (
     BAD_REQUEST_EXCEPTION,
     DATABASE_EXCEPTION,
     INTERNAL_SERVER_EXCEPTION,
 )
-from database.asyncr.app_storage import AsyncStorageError
-from models.provision import InstanceArchitecture, Region
+from core.utils import ceil
 
 # multiplier of ram in the compute instances (c*). simplifies the calc as we will always
 # use the compute instances
@@ -22,13 +25,12 @@ PRODUCT_DESCRIPTION = "Linux/UNIX"
 router = APIRouter(
     prefix="/provision",
     tags=["provision"],
-    dependencies=[Depends(data_role)],
     responses={404: {"description": "Not found"}},
 )
 
-
-def ceil(a: int, b: int) -> int:
-    return -(-a // b)
+BUCKET_EVENTS = os.getenv("BUCKET_EVENTS")
+if BUCKET_EVENTS is None:
+    raise BaseException("Missing BUCKET_EVENTS env var.")
 
 
 def get_num_cpus(
@@ -39,7 +41,7 @@ def get_num_cpus(
     return max(numCPU or 0, ceil(numRAM, RAM_PER_CORE) if numRAM else 0)
 
 
-@router.get("/")
+@router.get("/", dependencies=[Depends(data_role)])
 async def build_provision_plan(
     numCPU: int = Query(None, gt=0, description="Minimum number of CPUs"),
     numRAM: int = Query(None, gt=0, description="Minimum GB of RAM memory per CPU"),
@@ -65,6 +67,13 @@ async def build_provision_plan(
             or {}
         )
         for instance in instances:
+            key = (region, instance["InstanceType"], PRODUCT_DESCRIPTION)
+            price = prices.get(key, None)
+
+            instance["AvailabilityZone"] = price["av_zone"] if price else None
+            instance["RequestedVCpus"] = num_cpus
+            instance["RequestedRAM"] = num_ram * 1024
+
             instance["NumRequiredMachines"] = ceil(
                 num_cpus, instance["VCpusPerMachine"]
             )
@@ -74,19 +83,17 @@ async def build_provision_plan(
             instance["NumRAM"] = (
                 instance["RAMPerMachine"] * instance["NumRequiredMachines"]
             )
-            instance["RequestedVCpus"] = num_cpus
-            instance["RequestedRAM"] = num_ram * 1024
 
-            key = (region, instance["InstanceType"], PRODUCT_DESCRIPTION)
-            price = prices.get(key, None)
-            instance["Price"] = (
-                price["spot_price"] * instance["NumRequiredMachines"] if price else None
+            instance["EvictionRisk"] = price["eviction_risk"] if price else None
+            instance["SpotPrice"] = (
+                round(price["spot_price"] * instance["NumRequiredMachines"], 4) if price else None
             )
-            instance["AvailabilityZone"] = price["av_zone"] if price else None
-            instance["PricePerUnit"] = price["spot_price"] if price else None
+            instance["OnDemandPrice"] = round(price["on_demand_price"] * instance["NumRequiredMachines"], 4) if price else None
+            instance["SpotPricePerUnit"] = price["spot_price"] if price else None
+            instance["OnDemandPricePerUnit"] = price["on_demand_price"] if price else None
 
         # sort instances by price
-        instances = sorted(instances, key=lambda x: x["Price"])
+        instances = sorted(instances, key=lambda x: (x["EvictionRisk"], x["SpotPrice"]))
         return instances
 
     except AwsInfoRetrievalError as e:
@@ -100,3 +107,14 @@ async def build_provision_plan(
     except Exception as e:
         print(e)
         raise INTERNAL_SERVER_EXCEPTION
+
+
+@router.post("/{type}", dependencies=[Depends(provision_post_role)])
+async def handle_request(type: str, data: dict = Body(...)):
+    if type not in ["launch", "rebalance", "eviction"]:
+        raise HTTPException(status_code=400, detail="Invalid request type")
+
+    key = f"{type}/{str(uuid.uuid4())}.json"
+    aws_executor = AWSActionExecutor()
+    aws_executor.upload_file(BUCKET_EVENTS, key, json.dumps(data))
+    return {"message": f"{type.capitalize()} request sent"}
