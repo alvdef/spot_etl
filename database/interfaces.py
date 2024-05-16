@@ -99,9 +99,9 @@ class AbstractSpotStorage(ABC):
         Returns:
         - dict[str, list[str]]: dictionary with the regions as keys and the availability zones as values.
         """
-        pass
+        return {}
 
-    def get_instance_types(self, spot: bool, region: Optional[str] = None) -> List[str]:
+    def get_instance_types(self, region: Optional[str] = None) -> List[str]:
         """Retrieves a list of instance types for which there are prices in the database.
 
         Args:
@@ -113,9 +113,7 @@ class AbstractSpotStorage(ABC):
         """
         return []
 
-    def get_product_descriptions(
-        self, spot: bool, region: Optional[str] = None
-    ) -> List[str]:
+    def get_product_descriptions(self, region: Optional[str] = None) -> List[str]:
         """Retrieves a list of product descriptions for which there are prices in the database.
 
         Args:

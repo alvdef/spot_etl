@@ -1,5 +1,7 @@
 from enum import Enum
 
+from pydantic import BaseModel
+
 
 class Region(str, Enum):
     AP_NORTHEAST_1 = "ap-northeast-1"
@@ -24,3 +26,28 @@ class Region(str, Enum):
 class InstanceArchitecture(str, Enum):
     ARM = "arm"
     X86 = "x86"
+
+
+class ProvisionPlan(BaseModel):
+    Region: str
+    AvailabilityZone: str
+    InstanceType: str
+    ProductDescription: str
+    RequestedVCpus: int
+    RequestedRAM: int
+    NumRequiredMachines: int
+    SpotPrice: float
+    OnDemandPrice: float
+    EvictionRisk: int
+    VCpusPerUnit: int
+    RAMPerUnit: float
+    TotalVCpus: int
+    TotalRAM: float
+    SpotPricePerUnit: float
+    OnDemandPricePerUnit: float
+
+
+class EventType(str, Enum):
+    launch = "launch"
+    rebalance = "rebalance"
+    eviction = "eviction"

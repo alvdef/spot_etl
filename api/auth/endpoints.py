@@ -14,7 +14,7 @@ from core.exceptions import (
     NON_VALID_USER_EXCEPTION,
     CREDENTIALS_EXCEPTION,
 )
-from models.api import UserToken
+from models.api import UserToken, AuthBody
 
 auth_router = APIRouter(
     prefix="/auth",
@@ -23,12 +23,11 @@ auth_router = APIRouter(
 
 
 @auth_router.post("/signup", response_model=UserToken)
-async def signup(request: Request):
+async def signup(auth_body: AuthBody):
     try:
-        form = await request.json()
-        email = form.get("email")
+        email = auth_body.email
+        password = auth_body.password
         validate_email(email)
-        password = form.get("password")
         if email is None or password is None:
             print("Missing email or password")
             raise CREDENTIALS_EXCEPTION
@@ -61,11 +60,10 @@ async def signup(request: Request):
 
 
 @auth_router.post("/login", response_model=UserToken)
-async def login(request: Request):
+async def login(auth_body: AuthBody):
     try:
-        form = await request.json()
-        email = form.get("email")
-        password = form.get("password")
+        email = auth_body.email
+        password = auth_body.password
         if email is None or password is None:
             print("Missing email or password")
             raise CREDENTIALS_EXCEPTION

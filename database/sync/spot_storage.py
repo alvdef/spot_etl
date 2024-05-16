@@ -1,4 +1,4 @@
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 import psycopg2.pool
 import os
@@ -21,8 +21,8 @@ class SyncSpotStorage(AbstractSpotStorage):
         cursor = connection.cursor()
         try:
             cursor.execute(query, args)
-            connection.commit()
             result = cursor.fetchone()
+            connection.commit()
 
         except (psycopg2.Error, Exception) as e:
             print(f"Error in _execute: {e}")
@@ -38,8 +38,8 @@ class SyncSpotStorage(AbstractSpotStorage):
         cursor = connection.cursor()
         try:
             cursor.execute(query, args)
+            result = cursor.fetchall()
             connection.commit()
-            result = cursor.fetchmany()
 
         except (psycopg2.Error, Exception) as e:
             print(f"Error in _execute: {e}")
@@ -178,20 +178,39 @@ class SyncSpotStorage(AbstractSpotStorage):
         azs = [az[0] for az in result] if result else []
         return azs
 
-    def get_instance_types(self, spot: bool, region: Optional[str] = None) -> List[str]:
+    def get_instance_types(self, region: Optional[str] = None) -> Dict[str, List[str]]:
         if region:
             query = """
-                SELECT DISTINCT instance_type FROM instance_locations WHERE region = %s
+                SELECT DISTINCT region, instance_type FROM instance_locations WHERE region = %s
             """
-            result = self._fetch_all(query, (region,))
+            args = (region,)
         else:
             query = """
-                SELECT DISTINCT instance_type FROM instance_locations
+                SELECT DISTINCT region, instance_type FROM instance_locations
             """
-            result = self._fetch_all(query, ())
+            args = ()
 
-        its = [it[0] for it in result] if result else []
-        return its
+        result = self._fetch_all(query, args)
+        if result is None:
+            return {}
+
+        instances_dict = {}
+        seen_instances = set()
+        for region, instance_type in result:
+            if region == "us-east-1":
+                if region not in instances_dict:
+                    instances_dict[region] = []
+                instances_dict[region].append(instance_type)
+                seen_instances.add(instance_type)
+
+        for region, instance_type in result:
+            if region != "us-east-1" and instance_type not in seen_instances:
+                if region not in instances_dict:
+                    instances_dict[region] = []
+                instances_dict[region].append(instance_type)
+                seen_instances.add(instance_type)
+
+        return instances_dict
 
     def insert_on_demand_prices(self, prices: List[OnDemandPrice]) -> int:
         query = """
@@ -228,6 +247,28 @@ class SyncSpotStorage(AbstractSpotStorage):
             ON CONFLICT (id_instance, price_timestamp) DO NOTHING;
         """
         return self._execute_many(query, spot_array)
+
+    def insert_instance_details(self, instance_details) -> int:
+        query = """
+            INSERT INTO instance_details (instance_type, vcpu, memory, mem_per_vcpu, architectures)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (instance_type) DO NOTHING;
+        """
+        args = [
+            (
+                instance_type,
+                details["VCpusPerMachine"],
+                details["RAMPerMachine"],
+                (
+                    details["RAMPerMachine"] / details["VCpusPerMachine"]
+                    if details["VCpusPerMachine"]
+                    else None
+                ),
+                details["Architectures"],
+            )
+            for instance_type, details in instance_details.items()
+        ]
+        return self._execute_many(query, args)
 
     def insert_new_task(
         self,

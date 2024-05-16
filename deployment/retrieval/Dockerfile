@@ -4,7 +4,7 @@ COPY scripts ${LAMBDA_TASK_ROOT}/scripts
 COPY aws ${LAMBDA_TASK_ROOT}/aws
 COPY database ${LAMBDA_TASK_ROOT}/database
 COPY models ${LAMBDA_TASK_ROOT}/models
-COPY .env ${LAMBDA_TASK_ROOT}/.env
+COPY .env.remote ${LAMBDA_TASK_ROOT}/.env
 
 COPY deployment/retrieval/retrieval_requirements.txt ${LAMBDA_TASK_ROOT}
 COPY deployment/modules_requirements.txt ${LAMBDA_TASK_ROOT}

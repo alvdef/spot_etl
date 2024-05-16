@@ -72,7 +72,7 @@ class AsyncAppStorage(AbstractAppStorage):
     async def create_user(
         self, email: str, password: str, roles: Optional[List[str]] = None
     ) -> Optional[Dict]:
-        roles = ["data"] if roles is None else roles
+        roles = [] if roles is None else roles
         connection = await AsyncpgDatabaseManager.get_connection()
         try:
             async with connection.transaction():

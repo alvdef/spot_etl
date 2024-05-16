@@ -47,17 +47,12 @@ app.add_middleware(
 
 
 app.include_router(local_router)
+app.include_router(provision.router)
 app.include_router(get_spot.router)
 app.include_router(get_ondemand.router)
-app.include_router(provision.router)
 
 
-@app.get("/helloworld")
-async def hello_world():
-    return {"message": "Hello World"}
-
-
-@app.get("/status")
+@app.get("/status", description="Get the status of the service. Time service started.")
 async def status(roles: List[str] = Depends(data_role)):
     return {"serviceRunningSince": service_start}
 

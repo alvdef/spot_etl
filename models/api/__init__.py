@@ -1,4 +1,4 @@
-from .auth import AccessTokenInfo, UserToken
+from .auth import AccessTokenInfo, UserToken, AuthBody
 from .info import (
     SpotPriceQuery,
     SpotPriceResponse,
@@ -6,9 +6,10 @@ from .info import (
     OnDemandPriceResponse,
     ZoneListResponse,
 )
-from .provision import LaunchInfo, Region, InstanceArchitecture
+from .provision import Region, InstanceArchitecture, ProvisionPlan, EventType
 
 __all__ = [
+    "AuthBody",
     "AccessTokenInfo",
     "UserToken",
     "SpotPriceQuery",
@@ -16,7 +17,8 @@ __all__ = [
     "OnDemandPriceQuery",
     "OnDemandPriceResponse",
     "ZoneListResponse",
-    "LaunchInfo",
     "Region",
     "InstanceArchitecture",
+    "ProvisionPlan",
+    "EventType"
 ]

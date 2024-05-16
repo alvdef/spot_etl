@@ -1,44 +1,38 @@
 import os
-from typing import Annotated, Dict, List, Union
+from typing import Dict, List, Union
 from fastapi import Depends
-from fastapi.security import OAuth2AuthorizationCodeBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import ExpiredSignatureError, InvalidTokenError
 
 
 from core.exceptions import (
-    BAD_REQUEST_EXCEPTION,
-    EXPIRED_TOKEN_EXCEPTION,
+    CREDENTIALS_EXCEPTION,
     ROLE_EXCEPTION,
 )
 
-oauth2_scheme = OAuth2AuthorizationCodeBearer(
-    authorizationUrl="https://accounts.google.com/o/oauth2/v2/auth",
-    tokenUrl="/auth/validate",
-    refreshUrl="/auth/refresh",
-    description="OAuth2 authorization code bearer. Uses Google OpenID Connect and local login.",
-)
+bearer_scheme = HTTPBearer()
 
 
 def verify_token(
-    user_token: Annotated[str, Depends(oauth2_scheme)]
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> Dict[str, Union[str, List[str]]]:
     from auth.jwt import decode_token
 
-    if user_token is None:
+    if credentials is None:
         print("No token")
-        raise BAD_REQUEST_EXCEPTION
+        raise CREDENTIALS_EXCEPTION
 
     try:
-        token = decode_token(user_token)
+        token = decode_token(credentials.credentials)
         return token
 
     except ExpiredSignatureError:
         print("Expired token")
-        raise EXPIRED_TOKEN_EXCEPTION
+        raise CREDENTIALS_EXCEPTION
 
     except InvalidTokenError as e:
         print(e)
-        raise BAD_REQUEST_EXCEPTION
+        raise CREDENTIALS_EXCEPTION
 
 
 def get_user_id(user_token: Dict[str, str] = Depends(verify_token)) -> str:

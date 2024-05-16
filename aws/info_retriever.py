@@ -7,12 +7,15 @@ import os
 import tempfile
 import boto3
 import botocore.exceptions
+from botocore.config import Config
 from datetime import datetime, timedelta, timezone
 import aiohttp
 
 from models.index import OnDemandPrice, RawSpotPrice
 
 from .utils import format_tuple
+
+type InstanceInformation = None
 
 
 async def download_file(session, url, directory):
@@ -50,6 +53,8 @@ class AWSInfoRetriever:
     - instance_types_filter: A list of filters to apply when describing instance types.
     - product_description: A list of strings representing the product descriptions (operating systems) to use when describing spot prices.
     """
+
+    my_config = Config(read_timeout=30, connect_timeout=30, retries={"max_attempts": 2})
 
     FI = [
         {"Name": "supported-usage-class", "Values": ["spot"]},
@@ -215,47 +220,40 @@ class AWSInfoRetriever:
                     break
                 describe_args["NextToken"] = response["NextToken"]
 
-            info_instance_types = []
-            chunk_size = 100
-            for i in range(0, len(instance_types), chunk_size):
-                chunk = instance_types[i : i + chunk_size]
-                while True:
-                    loop = asyncio.get_event_loop()
-                    response = await loop.run_in_executor(
-                        None,
-                        lambda: self.ec2.describe_instance_types(InstanceTypes=chunk),
-                    )
-                    info_instance_types += [
-                        (
-                            {
-                                "InstanceType": instance_type["InstanceType"],
-                                "VCpusPerMachine": instance_type["VCpuInfo"][
-                                    "DefaultVCpus"
-                                ],
-                                "RAMPerMachine": instance_type["MemoryInfo"][
-                                    "SizeInMiB"
-                                ],
-                            }
-                            if "SupportedUsageClasses" in instance_type
-                            and "spot" in instance_type["SupportedUsageClasses"]
-                            and "InstanceType" in instance_type
-                            and "VCpuInfo" in instance_type
-                            and "DefaultVCpus" in instance_type["VCpuInfo"]
-                            and "MemoryInfo" in instance_type
-                            and "SizeInMiB" in instance_type["MemoryInfo"]
-                            # and architecture in instance_type["ProcessorInfo"]["SupportedArchitectures"]
-                            else None
-                        )
-                        for instance_type in response["InstanceTypes"]
-                    ]
-                    if "NextToken" not in response:
-                        break
-                    describe_args["NextToken"] = response["NextToken"]
-
-            return info_instance_types
-
         except Exception as e:
             raise Exception(f"An error occurred while inferring instance types: {e}")
+
+        return instance_types
+
+    def describe_instance_types(self, instance_types: List[str]) -> Dict[str, Dict]:
+        info_instance_types = {}
+        chunk_size = 100
+        for i in range(0, len(instance_types), chunk_size):
+            chunk = instance_types[i : i + chunk_size]
+            try:
+                while True:
+                    response = self.ec2.describe_instance_types(InstanceTypes=chunk)
+                    info_instance_types.update(
+                        {
+                            instance_type.get("InstanceType", "N/A"): {
+                                "VCpusPerMachine": instance_type.get(
+                                    "VCpuInfo", {}
+                                ).get("DefaultVCpus", None),
+                                "RAMPerMachine": instance_type.get(
+                                    "MemoryInfo", {}
+                                ).get("SizeInMiB", None),
+                                "Architectures": instance_type.get(
+                                    "ProcessorInfo", {}
+                                ).get("SupportedArchitectures", None),
+                            }
+                            for instance_type in response["InstanceTypes"]
+                        }
+                    )
+
+            except Exception as e:
+                raise e
+
+        return info_instance_types
 
     def get_spot_prices_hour(self, start_time: datetime) -> List[RawSpotPrice]:
         """

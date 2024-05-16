@@ -35,27 +35,73 @@ class AsyncSpotStorage(AbstractSpotStorage):
             await AsyncpgDatabaseManager.release_connection(connection)
 
     # Getters for prices
+    async def get_provision_plan(
+        self,
+        region: str,
+        num_cpus: int,
+        num_ram: int,
+        ram_per_cpu: int,
+        product_description: str,
+    ):
+        # uses:
+        # - price_region_mem_per_vcpu_product_description_idx
+        # - price_memory_idx
+        # - price_vcpu_idx
+        query = """
+            SELECT
+                region, av_zone, instance_type, product_description,
+                spot_price, on_demand_price, eviction_risk, vcpu, memory
+            FROM (
+                SELECT
+                    region, av_zone, instance_type, product_description,
+                    spot_price, on_demand_price, eviction_risk, vcpu, memory,
+                    RANK() OVER (
+                        PARTITION BY region, instance_type, product_description
+                        ORDER BY spot_price ASC
+                    ) AS rank
+                FROM (
+                    SELECT
+                        p.region, p.av_zone, p.instance_type, p.product_description,
+                        p.spot_price, p.on_demand_price, p.eviction_risk, p.vcpu, p.memory,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY p.region, p.av_zone, p.instance_type, p.product_description
+                            ORDER BY p.spot_price_timestamp DESC
+                        ) AS rn
+                    FROM price p
+                    WHERE region = $1
+                    and vcpu > 1
+                    and vcpu <= $2*2
+                    and memory <= $3*2
+                    AND mem_per_vcpu = $4
+                    AND product_description = $5
+                ) AS recent_prices
+                WHERE recent_prices.rn = 1
+            ) AS ranked_prices
+            WHERE ranked_prices.rank = 1;
+            """
+        args = [region, num_cpus, num_ram, ram_per_cpu, product_description]
+        conn = await AsyncpgDatabaseManager.get_connection()
+        try:
+            return await conn.fetch(query, *args)
+
+        except Exception as e:
+            print(f"Error in get_provision_plan: {type(e).__name__}, {e.args}")
+            return {}
+
     async def get_last_spot_price(
         self,
         regions: List[str],
         instance_types: List[str],
         product_description: List[str],
     ):
-        # SELECTS THE LOWEST LAST PRICE FOR REGION, INSTANCE_TYPE AND PRODUCT_DESCRIPTION
-        # EACH REGION, INSTANCE_TYPE AND PRODUCT_DESCRIPTION HAS AT LEAST 3 AV_ZONES
-        # SO, SELECTS THE LOWEST PRICE AMONG THE 3 AV_ZONES
-        results = []
+        # uses:
+        # - i_spot_timestamp_prices
         query = """
             SELECT
-                r.region, r.av_zone, r.instance_type, r.product_description,
-                r.spot_price, r.on_demand_price, r.eviction_risk
-            FROM prices r
-            WHERE r.av_zone IN (
-                SELECT DISTINCT av_zone
-                FROM region_av_zone
-                WHERE region = $1
-            )
-            AND r.region = $1
+                region, av_zone, instance_type, product_description,
+                spot_price, on_demand_price, eviction_risk, vcpu, memory
+            FROM price r
+            WHERE r.region = $1
             AND r.instance_type = $2
             AND r.product_description = $3
             ORDER BY r.spot_price_timestamp DESC, r.spot_price ASC
@@ -82,21 +128,11 @@ class AsyncSpotStorage(AbstractSpotStorage):
                         task = asyncio.create_task(run_query(query, args))
                         tasks.append(task)
 
-            results = await asyncio.gather(*tasks)
+            return await asyncio.gather(*tasks)
 
         except Exception as e:
             print(f"Error in get_last_spot_price: {type(e).__name__}, {e.args}")
-            return results
-
-        prices = {
-            (
-                record["region"],
-                record["instance_type"],
-                record["product_description"],
-            ): record
-            for record in results
-        }
-        return prices
+            return {}
 
     async def get_last_price(self):
         connection = await AsyncpgDatabaseManager.get_connection()

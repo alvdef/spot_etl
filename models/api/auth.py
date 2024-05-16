@@ -16,3 +16,8 @@ class UserToken(BaseModel):
     token_type: str
     access_token: str
     refresh_token: str
+
+
+class AuthBody(BaseModel):
+    email: str
+    password: str
