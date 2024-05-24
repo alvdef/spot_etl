@@ -1,5 +1,3 @@
-import argparse
-import json
 from typing import Dict, Union
 import concurrent.futures
 from datetime import datetime, timezone
@@ -131,17 +129,15 @@ def lambda_handler(event, context):
     )
 
     result = main(start_time, end_time, task_id)
+    if result is False:
+        raise Exception("An error occurred while processing the task")
 
-    if result is True:
-        return {
-            "statusCode": 500,
-            "body": json.dumps("An error occurred while processing the task"),
-        }
-    else:
-        return {"statusCode": 200, "body": json.dumps(result)}
+    return result
 
 
 if __name__ == "__main__":
+    import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-s",

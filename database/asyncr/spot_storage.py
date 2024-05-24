@@ -6,34 +6,9 @@ from datetime import datetime, timedelta
 from ..interfaces import AbstractSpotStorage
 from .database_manager import AsyncpgDatabaseManager
 from ..utils import build_price_query
-from models import InterruptionDict
 
 
 class AsyncSpotStorage(AbstractSpotStorage):
-    async def insert_eviction_risk(self, risk: InterruptionDict) -> Optional[int]:
-        query = """
-            INSERT INTO eviction_risk(id_instance, eviction_risk)
-            SELECT id, $4 FROM instance_locations
-            WHERE region = $1 AND instance_type = $2 AND product_description = $3;
-        """
-        connection = await AsyncpgDatabaseManager.get_connection()
-        try:
-            # Insert into eviction_risk for existing instance_locations
-            params = [
-                (region, instance_type, product_description, risk_value)
-                for (
-                    region,
-                    instance_type,
-                    product_description,
-                ), risk_value in risk.items()
-            ]
-            await connection.executemany(query, params)
-
-        except Exception as e:
-            print(f"Error in insert_eviction_risk: {e}")
-        finally:
-            await AsyncpgDatabaseManager.release_connection(connection)
-
     # Getters for prices
     async def get_provision_plan(
         self,

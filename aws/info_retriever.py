@@ -231,24 +231,23 @@ class AWSInfoRetriever:
         for i in range(0, len(instance_types), chunk_size):
             chunk = instance_types[i : i + chunk_size]
             try:
-                while True:
-                    response = self.ec2.describe_instance_types(InstanceTypes=chunk)
-                    info_instance_types.update(
-                        {
-                            instance_type.get("InstanceType", "N/A"): {
-                                "VCpusPerMachine": instance_type.get(
-                                    "VCpuInfo", {}
-                                ).get("DefaultVCpus", None),
-                                "RAMPerMachine": instance_type.get(
-                                    "MemoryInfo", {}
-                                ).get("SizeInMiB", None),
-                                "Architectures": instance_type.get(
-                                    "ProcessorInfo", {}
-                                ).get("SupportedArchitectures", None),
-                            }
-                            for instance_type in response["InstanceTypes"]
+                response = self.ec2.describe_instance_types(InstanceTypes=chunk)
+                info_instance_types.update(
+                    {
+                        instance_type.get("InstanceType", "N/A"): {
+                            "VCpusPerMachine": instance_type.get("VCpuInfo", {}).get(
+                                "DefaultVCpus", None
+                            ),
+                            "RAMPerMachine": instance_type.get("MemoryInfo", {}).get(
+                                "SizeInMiB", None
+                            ),
+                            "Architectures": instance_type.get("ProcessorInfo", {}).get(
+                                "SupportedArchitectures", None
+                            ),
                         }
-                    )
+                        for instance_type in response["InstanceTypes"]
+                    }
+                )
 
             except Exception as e:
                 raise e
@@ -378,13 +377,25 @@ class AWSInfoRetriever:
                     )
                     for row in reader
                     if row["TermType"] == "OnDemand"
-                    and row["Product Family"] == "Compute Instance"
+                    and row["Product Family"]
+                    in ["Compute Instance", "Compute Instance (bare metal)"]
                     and row["Operating System"] != "NA"
+                    and row["CapacityStatus"] == "Used"
+                    and row["License Model"] == "No License required"
+                    and row["Pre Installed S/W"] == "NA"
+                    and row["Tenancy"] == "Shared"
                     and float(row["PricePerUnit"]) > 0
                 ]
 
             grouped_data = defaultdict(list)
             for row in data:
+                if not all(
+                    key in row
+                    for key in ["Region Code", "Instance Type", "Operating System"]
+                ):
+                    print(f"Missing keys in row: {row}")
+                    continue
+
                 grouped_data[
                     (
                         row["Region Code"],
@@ -404,7 +415,6 @@ class AWSInfoRetriever:
                         min_price_row["PricePerUnit"],
                     )
                 )
-            print(max(grouped_data, key=lambda x: float(x[3])))
         return result_list
 
     @staticmethod

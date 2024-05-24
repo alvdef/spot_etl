@@ -8,7 +8,7 @@ services:
     ports:
       - 9000:8080
     env_file:
-      - .env.local
+      - ../.env.remote
     depends_on:
       - db
 
@@ -21,11 +21,50 @@ services:
     ports:
       - 9000:3000
     env_file:
-      - .env.local
+      - ../.env.remote
     volumes:
       - ~/.aws-lambda-rie/aws-lambda:/aws-lambda
     entrypoint: /usr/local/bin/aws-lambda-rie
     command: /usr/local/bin/python -m awslambdaric main.handler
+    depends_on:
+      - db
+
+  ondemand:
+    build:
+      context: ..
+      dockerfile: deployment/ondemand/Dockerfile
+    container_name: ondemand
+    restart: unless-stopped
+    ports:
+      - 9000:8080
+    env_file:
+      - ../.env.remote
+    depends_on:
+      - db
+
+  eviction:
+    build:
+      context: ..
+      dockerfile: deployment/eviction/Dockerfile
+    container_name: eviction
+    restart: unless-stopped
+    ports:
+      - 9000:8080
+    env_file:
+      - ../.env.remote
+    depends_on:
+      - db
+
+  instancedetails:
+    build:
+      context: ..
+      dockerfile: deployment/instancedetails/Dockerfile
+    container_name: instancedetails
+    restart: unless-stopped
+    ports:
+      - 9000:8080
+    env_file:
+      - ../.env.remote
     depends_on:
       - db
 

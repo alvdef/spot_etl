@@ -1,9 +1,8 @@
-import asyncio
+from datetime import datetime, timezone
 from typing import Optional
-import json
 import requests
 
-from database import AsyncpgDatabaseManager, AsyncSpotStorage
+from database import SyncSpotStorage, Psycopg2DatabaseManager
 from models.index import InterruptionResponse, InterruptionDict
 
 URL_INTERRUPTIONS = "https://spot-bid-advisor.s3.amazonaws.com/spot-advisor-data.json"
@@ -24,28 +23,48 @@ def process_data(data: InterruptionResponse) -> InterruptionDict:
 def get_ec2_spot_interruption() -> Optional[InterruptionResponse]:
     try:
         response = requests.get(url=URL_INTERRUPTIONS)
-        spot_advisor = json.loads(response.text)["spot_advisor"]
+        spot_advisor = response.json()["spot_advisor"]
     except requests.exceptions.ConnectionError:
         return
 
     return spot_advisor
 
 
-async def main():
-    data = get_ec2_spot_interruption()
-    if not data:
-        print("Failed to get spot advisor data")
+def main() -> bool:
+    print(f"Starting at {datetime.now(tz=timezone.utc)}")
+
+    try:
+        data = get_ec2_spot_interruption()
+        print("Data retrieved")
+        if not data:
+            print("Failed to get spot advisor data")
+            return False
+
+        data_dict = process_data(data)
+        print(f"Data processed. Got {len(data_dict)} entries.")
+
+        Psycopg2DatabaseManager.initialize()
+        storage = SyncSpotStorage()
+        num_inserted = storage.insert_eviction_risk(data_dict)
+        print(f"Inserted {num_inserted} entries")
+
+        return True
+
+    except Exception as e:
+        print(f"Error on main: {e}")
         return False
 
-    data_dict = process_data(data)
 
-    await AsyncpgDatabaseManager.initialize()
-    storage = AsyncSpotStorage()
-    await storage.insert_eviction_risk(data_dict)
+def lambda_handler(event, context):
+    result = main()
+    if result is False:
+        raise Exception("An error occurred while processing the task")
+
+    return result
 
 
 if __name__ == "__main__":
-    if not asyncio.run(main()):
+    if not main():
         # main returned False -> something went wrong
         exit(1)
 

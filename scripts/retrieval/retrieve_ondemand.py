@@ -1,4 +1,3 @@
-import json
 from datetime import datetime, timezone
 
 from aws import AWSInfoRetriever
@@ -45,14 +44,10 @@ def lambda_handler(event, context):
     task_id = event.get("id", "default")
 
     result = main(task_id)
-
     if result is False:
-        return {
-            "statusCode": 500,
-            "body": json.dumps("An error occurred while processing the task"),
-        }
-    else:
-        return {"statusCode": 200, "body": json.dumps(result)}
+        raise Exception("An error occurred while processing the task")
+
+    return result
 
 
 if __name__ == "__main__":

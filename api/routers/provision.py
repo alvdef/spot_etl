@@ -126,8 +126,15 @@ async def build_provision_plan(
         raise INTERNAL_SERVER_EXCEPTION
 
 
-@router.post("/{type}", dependencies=[Depends(provision_post_role)], description="Handles requests for events such as evictions, rebalance recommendations, or launches. Token to be used is not the bearer but a specific one")
-async def handle_request(type: EventType, data: dict = Body(..., description="Data to be sent to the event handler")):
+@router.post(
+    "/{type}",
+    dependencies=[Depends(provision_post_role)],
+    description="Handles requests for events such as evictions, rebalance recommendations, or launches. Token to be used is not the bearer but a specific one",
+)
+async def handle_request(
+    type: EventType,
+    data: dict = Body(..., description="Data to be sent to the event handler"),
+):
     try:
         accepted_types = ["launch", "rebalance", "eviction"]
         if type not in accepted_types:

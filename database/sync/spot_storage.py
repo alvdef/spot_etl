@@ -3,8 +3,7 @@ from datetime import datetime
 import psycopg2.pool
 import os
 
-from models import RawSpotPrice
-from models.index import OnDemandPrice
+from models import RawSpotPrice, InterruptionDict, OnDemandPrice
 from ..interfaces import AbstractSpotStorage
 from .database_manager import Psycopg2DatabaseManager
 
@@ -16,7 +15,9 @@ class SyncSpotStorage(AbstractSpotStorage):
         """
         self.sql_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sql")
 
-    def _fetch_one(self, query: str, args: Tuple) -> Optional[Tuple[Any, ...]]:
+    def _fetch_one(
+        self, query: str, args: Optional[Tuple] = ()
+    ) -> Optional[Tuple[Any, ...]]:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
         try:
@@ -33,7 +34,9 @@ class SyncSpotStorage(AbstractSpotStorage):
             Psycopg2DatabaseManager.release_connection(connection)
         return result
 
-    def _fetch_all(self, query: str, args: Tuple) -> Optional[List[Tuple[Any, ...]]]:
+    def _fetch_all(
+        self, query: str, args: Optional[Tuple] = ()
+    ) -> Optional[List[Tuple[Any, ...]]]:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
         try:
@@ -50,7 +53,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             Psycopg2DatabaseManager.release_connection(connection)
         return result
 
-    def _execute_one(self, query: str, args: Tuple) -> None:
+    def _execute_one(self, query: str, args: Optional[Tuple] = ()) -> None:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
         try:
@@ -76,6 +79,8 @@ class SyncSpotStorage(AbstractSpotStorage):
                 print(f"Error in _execute, {list_args[0]}: {e}")
                 connection.rollback()
                 return 0
+            print(e)
+
         finally:
             cursor.close()
             Psycopg2DatabaseManager.release_connection(connection)
@@ -83,9 +88,18 @@ class SyncSpotStorage(AbstractSpotStorage):
 
     def get_last_retrieval_timestamp(self) -> Optional[datetime]:
         query = """
-            SELECT end_time AT TIME ZONE 'UTC' AS utc_retrieval_timestamp FROM retrieval_logs WHERE task_status='finished' ORDER BY end_time DESC LIMIT 1;
-        """
-        result = self._fetch_one(query, ())
+            WITH region_count AS (
+                SELECT COUNT(DISTINCT region) AS total_regions FROM region_av_zone
+            )
+            SELECT end_time AT TIME ZONE 'UTC' AS utc_retrieval_timestamp
+            FROM retrieval_logs
+            WHERE num_prices > 0
+            GROUP BY end_time
+            HAVING COUNT(DISTINCT region) = (SELECT total_regions FROM region_count)
+            ORDER BY end_time DESC
+            LIMIT 1;
+            """
+        result = self._fetch_one(query)
         return result[0] if result else None
 
     def get_spot_prices(
@@ -178,39 +192,60 @@ class SyncSpotStorage(AbstractSpotStorage):
         azs = [az[0] for az in result] if result else []
         return azs
 
-    def get_instance_types(self, region: Optional[str] = None) -> Dict[str, List[str]]:
+    def get_instance_types(self, region: Optional[str] = None) -> List[str]:
         if region:
             query = """
-                SELECT DISTINCT region, instance_type FROM instance_locations WHERE region = %s
+                SELECT DISTINCT instance_type FROM instance_locations WHERE region = %s
             """
             args = (region,)
         else:
             query = """
-                SELECT DISTINCT region, instance_type FROM instance_locations
+                SELECT DISTINCT instance_type FROM instance_locations
             """
             args = ()
 
         result = self._fetch_all(query, args)
+        return [instance_type for _, instance_type in result] if result else []
+
+    def get_instances_for_details_insertion(self) -> Dict[str, List[str]]:
+        query = """
+            INSERT INTO instance_details (instance_type)
+            SELECT il.instance_type
+            FROM instance_locations il
+            LEFT JOIN instance_details id
+            ON il.instance_type = id.instance_type
+            WHERE id.instance_type IS null
+            ON CONFLICT (instance_type) DO NOTHING;
+        """
+        self._execute_one(query)
+
+        query = """
+            SELECT region, instance_type
+            FROM (
+                SELECT
+                    il.instance_type,
+                    il.region,
+                    ROW_NUMBER() OVER (PARTITION BY il.instance_type ORDER BY CASE WHEN il.region = 'us-east-1' THEN 1 ELSE 2 END) AS rn
+                FROM instance_locations il
+                WHERE il.instance_type IN (
+                    SELECT instance_type
+                    FROM instance_details
+                    WHERE vcpu IS NULL OR memory IS NULL OR mem_per_vcpu IS NULL OR architectures IS NULL
+                )
+            ) subquery
+            WHERE rn = 1;
+        """
+        result = self._fetch_all(query)
         if result is None:
             return {}
 
-        instances_dict = {}
-        seen_instances = set()
+        incomplete_instance_types = {}
         for region, instance_type in result:
-            if region == "us-east-1":
-                if region not in instances_dict:
-                    instances_dict[region] = []
-                instances_dict[region].append(instance_type)
-                seen_instances.add(instance_type)
+            if region not in incomplete_instance_types:
+                incomplete_instance_types[region] = []
+            incomplete_instance_types[region].append(instance_type)
 
-        for region, instance_type in result:
-            if region != "us-east-1" and instance_type not in seen_instances:
-                if region not in instances_dict:
-                    instances_dict[region] = []
-                instances_dict[region].append(instance_type)
-                seen_instances.add(instance_type)
-
-        return instances_dict
+        return incomplete_instance_types
 
     def insert_on_demand_prices(self, prices: List[OnDemandPrice]) -> int:
         query = """
@@ -250,13 +285,12 @@ class SyncSpotStorage(AbstractSpotStorage):
 
     def insert_instance_details(self, instance_details) -> int:
         query = """
-            INSERT INTO instance_details (instance_type, vcpu, memory, mem_per_vcpu, architectures)
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (instance_type) DO NOTHING;
+            UPDATE instance_details
+            SET vcpu = %s, memory = %s, mem_per_vcpu = %s, architectures = %s
+            WHERE instance_type = %s;
         """
         args = [
             (
-                instance_type,
                 details["VCpusPerMachine"],
                 details["RAMPerMachine"],
                 (
@@ -265,6 +299,7 @@ class SyncSpotStorage(AbstractSpotStorage):
                     else None
                 ),
                 details["Architectures"],
+                instance_type,
             )
             for instance_type, details in instance_details.items()
         ]
@@ -322,3 +357,19 @@ class SyncSpotStorage(AbstractSpotStorage):
             WHERE id = %s;
         """
         self._execute_one(query_task, (task_id,))
+
+    def insert_eviction_risk(self, risk: InterruptionDict) -> Optional[int]:
+        query = """
+            INSERT INTO eviction_risk(id_instance, eviction_risk)
+            SELECT id, %s FROM instance_locations
+            WHERE region = %s AND instance_type = %s AND product_description = %s;
+        """
+        params = [
+            (risk_value, region, instance_type, product_description)
+            for (
+                region,
+                instance_type,
+                product_description,
+            ), risk_value in risk.items()
+        ]
+        return self._execute_many(query, params)

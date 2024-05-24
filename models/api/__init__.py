@@ -20,5 +20,5 @@ __all__ = [
     "Region",
     "InstanceArchitecture",
     "ProvisionPlan",
-    "EventType"
+    "EventType",
 ]

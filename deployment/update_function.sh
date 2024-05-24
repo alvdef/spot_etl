@@ -17,23 +17,23 @@ function test_function() {
     docker compose -f deployment/docker-compose.yml up -d $SERVICE
     sleep 2
     
-    # curl -X POST "http://localhost:9000/2015-03-31/functions/function/invocations"  \
-    #     -H "Content-Type: application/json" -d @deployment/$SERVICE/test_payload.json > response.json
+    curl -X POST "http://localhost:9000/2015-03-31/functions/function/invocations"  \
+        -H "Content-Type: application/json" -d @deployment/$SERVICE/test_payload.json > response.json
     
-    # local statusCode=$(jq -r '.statusCode' response.json)
+    local statusCode=$(jq -r '.statusCode' response.json)
 
-    # if [ "$statusCode" -eq 200 ]; then
-    #     echo "Status code is 200. OK."
-    # else
-    #     echo "Status code is not 200, it's $statusCode"
-    #     exit 1
-    # fi
+    if [ "$statusCode" -eq 200 ]; then
+        echo "Status code is 200. OK."
+    else
+        echo "Status code is not 200, it's $statusCode"
+        exit 1
+    fi
 }
 
 cd "$(dirname "$0")/.."
 SERVICE=$1
 AWS_ACCOUNT=$2
-SERVICES=("api" "retrieval" "ondemand" "eviction")
+SERVICES=("api" "retrieval" "ondemand" "eviction" "instancedetails")
 
 if [ -z "$SERVICE" ]; then
     echo "Please provide a service name."
@@ -52,11 +52,11 @@ echo "Testing $SERVICE service..."
 case "$SERVICE" in
     "api")
         ENTRYPOINT="main.handler"
-        test_function $SERVICE $ENTRYPOINT
+        # test_function $SERVICE $ENTRYPOINT
         ;;
     "retrieval")
         ENTRYPOINT="scripts.retrieval.retrieve_spot.lambda_handler"
-        test_function $SERVICE $ENTRYPOINT
+        # test_function $SERVICE $ENTRYPOINT
         ;;
     *)
         echo "No test defined for $SERVICE"
