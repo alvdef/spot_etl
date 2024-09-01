@@ -1,12 +1,22 @@
+"""
+metrics:
+ - num inserted
+"""
+
 from datetime import datetime, timezone
+from typing import Tuple
 
-from aws import AWSInfoRetriever
+from aws import AWSInfoRetriever, AWSActionExecutor
 from database import Psycopg2DatabaseManager, SyncSpotStorage
+from models import AWSMetrics
 
 
-def main() -> bool:
+def main() -> Tuple[bool, AWSMetrics]:
+    metrics = {
+        "num_inserted": 0,
+    }
+
     print(f"Starting at {datetime.now(tz=timezone.utc)}")
-
     try:
         Psycopg2DatabaseManager.initialize()
         storage = SyncSpotStorage()
@@ -24,15 +34,30 @@ def main() -> bool:
             )
 
         print(f"{num_insertions} in {len(instance_types_regions)} regions")
-        return True
+        return True, metrics
 
     except Exception as e:
         print(f"Error on main: {e}")
-        return False
+        return False, metrics
 
 
 def lambda_handler(event, context):
-    result = main()
+    task_id = event.get("id", "default")
+
+    invoke_time_str = event.get("time", None)
+    invoke_time = (
+        datetime.strptime(invoke_time_str, "%Y-%m-%dT%H:%M:%SZ")
+        if invoke_time_str
+        else None
+    )
+
+    result, metrics = main()
+    uploaded = AWSActionExecutor().put_metrics_data(
+        task_id, "Spot/InsertInstanceDetails", metrics, invoke_time
+    )
+    if not uploaded:
+        raise Exception("An error occurred while uploading metrics")
+
     if result is False:
         raise Exception("An error occurred while processing the task")
 

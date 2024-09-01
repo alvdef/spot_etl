@@ -1,9 +1,18 @@
+"""
+metrics:
+ - num regions
+ - num prices
+ - num inserted (includes duplicates for azs)
+"""
+
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Tuple
 import requests
 
 from database import SyncSpotStorage, Psycopg2DatabaseManager
 from models.index import InterruptionResponse, InterruptionDict
+from aws import AWSActionExecutor
+from models import AWSMetrics
 
 URL_INTERRUPTIONS = "https://spot-bid-advisor.s3.amazonaws.com/spot-advisor-data.json"
 
@@ -30,33 +39,58 @@ def get_ec2_spot_interruption() -> Optional[InterruptionResponse]:
     return spot_advisor
 
 
-def main() -> bool:
-    print(f"Starting at {datetime.now(tz=timezone.utc)}")
+def main() -> Tuple[bool, AWSMetrics]:
+    metrics = {
+        "num_regions": 0,
+        "num_prices": 0,
+        "num_inserted": 0,
+    }
 
+    print(f"Starting at {datetime.now(tz=timezone.utc)}")
     try:
         data = get_ec2_spot_interruption()
         print("Data retrieved")
         if not data:
             print("Failed to get spot advisor data")
-            return False
+            return False, metrics
 
         data_dict = process_data(data)
-        print(f"Data processed. Got {len(data_dict)} entries.")
+        num_entries = len(data_dict)
+        print(f"Data processed. Got {num_entries} entries.")
 
         Psycopg2DatabaseManager.initialize()
         storage = SyncSpotStorage()
         num_inserted = storage.insert_eviction_risk(data_dict)
         print(f"Inserted {num_inserted} entries")
 
-        return True
+        metrics["num_regions"] = len(data)
+        metrics["num_prices"] = num_entries
+        metrics["num_inserted"] = num_inserted or 0
+
+        return True, metrics
 
     except Exception as e:
         print(f"Error on main: {e}")
-        return False
+        return False, metrics
 
 
 def lambda_handler(event, context):
-    result = main()
+    task_id = event.get("id", "default")
+
+    invoke_time_str = event.get("time", None)
+    invoke_time = (
+        datetime.strptime(invoke_time_str, "%Y-%m-%dT%H:%M:%SZ")
+        if invoke_time_str
+        else None
+    )
+
+    result, metrics = main()
+    uploaded = AWSActionExecutor().put_metrics_data(
+        task_id, "Spot/InsertEviction", metrics, invoke_time
+    )
+    if not uploaded:
+        raise Exception("An error occurred while uploading metrics")
+
     if result is False:
         raise Exception("An error occurred while processing the task")
 

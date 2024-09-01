@@ -1,3 +1,4 @@
+import logging
 from typing import List, Optional
 import os
 import boto3
@@ -10,6 +11,7 @@ from aws.exceptions import (
     MaxQuotaError,
     InsufficientInstanceCapacityError,
 )
+from models import AWSMetrics
 
 
 class S3Manager:
@@ -110,6 +112,57 @@ class S3Manager:
             CopySource={"Bucket": bucket, "Key": key},
         )
         self.delete_file(bucket, key)
+
+
+class CloudWatchManager:
+    def __init__(self, region: Optional[str] = None):
+        self.cloudwatch = (
+            boto3.client("cloudwatch", region_name=region)
+            if region
+            else boto3.client("cloudwatch")
+        )
+
+    def put_metrics_data(
+        self,
+        id: str,
+        namespace: str,
+        metric_data: AWSMetrics,
+        timestamp: Optional[datetime] = None,
+    ) -> bool:
+        """
+        Publishes metrics data points to Amazon CloudWatch. Only "Count" unit is supported.
+
+        Args:
+        - id (str): The ID of the task.
+        - namespace (str): The namespace for the metric data.
+        - metric_data (Dict[str, float]): A dictionary containing the metric data points.
+        - timestamp (Optional[datetime]): The timestamp for the metric data points. Defaults to the current time.
+        """
+        if timestamp is None:
+            timestamp = datetime.now()
+
+        transformed_metric_data = [
+            {
+                "MetricName": key,
+                "Dimensions": [
+                    {
+                        "Name": "TaskId",
+                        "Value": id,
+                    }
+                ],
+                "Timestamp": timestamp,
+                "Value": value,
+                "Unit": "Count"  # Assuming the unit is "Count". Adjust as necessary.
+            }
+            for key, value in metric_data.items()
+        ]
+        try:
+            self.cloudwatch.put_metric_data(Namespace=namespace, MetricData=transformed_metric_data)
+            return True
+
+        except Exception as error:
+            logging.error(f"Failed to put metric data: {error}")
+            return False
 
 
 class SpotFleetManager:
@@ -300,7 +353,8 @@ class SpotFleetManager:
         return termination_details
 
 
-class AWSActionExecutor(SpotFleetManager, S3Manager):
+class AWSActionExecutor(SpotFleetManager, S3Manager, CloudWatchManager):
     def __init__(self, region: Optional[str] = None):
         SpotFleetManager.__init__(self, region)
         S3Manager.__init__(self, region)
+        CloudWatchManager.__init__(self, region)
