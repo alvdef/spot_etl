@@ -10,12 +10,12 @@ from typing import Tuple
 
 from aws import AWSInfoRetriever, AWSActionExecutor
 from database import SyncSpotStorage, Psycopg2DatabaseManager
-from models.aws import AWSMetrics
+from models.aws import CloudwatchKeyValue
 
 
 def main(
     task_id: str = "",
-) -> Tuple[bool, AWSMetrics]:
+) -> Tuple[bool, CloudwatchKeyValue]:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -69,8 +69,9 @@ def lambda_handler(event, context):
     )
 
     result, metrics = main(task_id)
-    uploaded = AWSActionExecutor().put_metrics_data(
-        task_id, "Spot/RetrieveOnDemand", metrics, invoke_time
+    exec = AWSActionExecutor()
+    uploaded = exec.put_metrics_data(
+        "Spot/RetrieveOnDemand", exec.format_metric_data(metrics, {}, invoke_time)
     )
     if not uploaded:
         raise Exception("An error occurred while uploading metrics")

@@ -8,10 +8,10 @@ from typing import Tuple
 
 from aws import AWSInfoRetriever, AWSActionExecutor
 from database import Psycopg2DatabaseManager, SyncSpotStorage
-from models import AWSMetrics
+from models import CloudwatchKeyValue
 
 
-def main() -> Tuple[bool, AWSMetrics]:
+def main() -> Tuple[bool, CloudwatchKeyValue]:
     metrics = {
         "num_inserted": 0,
     }
@@ -52,8 +52,9 @@ def lambda_handler(event, context):
     )
 
     result, metrics = main()
-    uploaded = AWSActionExecutor().put_metrics_data(
-        task_id, "Spot/InsertInstanceDetails", metrics, invoke_time
+    exec = AWSActionExecutor()
+    uploaded = exec.put_metrics_data(
+        "Spot/InsertInstanceDetails", exec.format_metric_data(metrics, {}, invoke_time)
     )
     if not uploaded:
         raise Exception("An error occurred while uploading metrics")

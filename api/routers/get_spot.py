@@ -83,34 +83,6 @@ async def get_spot_prices(
         return format_data_for_graphing(prices)
 
 
-@router.get("/lastretrieval", response_model=SpotPriceResponse)
-async def get_lastretrieval():
-    try:
-        storage = AsyncSpotStorage()
-        price = await storage.get_last_price()
-
-        if not price:
-            raise NOT_FOUND_DB_EXCEPTION
-
-        response_data = SpotPriceResponse(
-            id=price[0],
-            region=price[1],
-            av_zone=price[2],
-            instance_type=price[3],
-            product_description=price[4],
-            spot_price=price[5],
-            price_timestamp=price[6],
-            retrieval_timestamp=price[7],
-        )
-        return response_data
-
-    except HTTPException as e:
-        raise e
-    except Exception as e:
-        print(e)
-        raise INTERNAL_SERVER_EXCEPTION
-
-
 @router.get("/availabilityzone", response_model=Dict[str, List[str]])
 async def get_availabilityzone() -> Dict[str, List[str]]:
     try:

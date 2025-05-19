@@ -3,7 +3,7 @@ from datetime import datetime
 import psycopg2.pool
 import os
 
-from models import RawSpotPrice, InterruptionDict, OnDemandPrice
+from models import RawSpotPrice, InterruptionDict, OnDemandPrice, OrderCriteria
 from ..interfaces import AbstractSpotStorage
 from .database_manager import Psycopg2DatabaseManager
 
@@ -53,6 +53,26 @@ class SyncSpotStorage(AbstractSpotStorage):
             Psycopg2DatabaseManager.release_connection(connection)
         return result
 
+    def _fetch_all_columns(
+        self, query: str, args: Optional[Tuple] = None
+    ) -> Optional[List[Dict[str, Any]]]:
+        connection = Psycopg2DatabaseManager.get_connection()
+        cursor = connection.cursor()
+        try:
+            cursor.execute(query, args)
+            columns = [desc[0] for desc in cursor.description]  # type: ignore
+            result = [dict(zip(columns, row)) for row in cursor.fetchall()]
+            connection.commit()
+
+        except (psycopg2.Error, Exception) as e:
+            print(f"Error in _execute: {e}")
+            connection.rollback()
+            result = None
+        finally:
+            cursor.close()
+            Psycopg2DatabaseManager.release_connection(connection)
+        return result
+
     def _execute_one(self, query: str, args: Optional[Tuple] = ()) -> None:
         connection = Psycopg2DatabaseManager.get_connection()
         cursor = connection.cursor()
@@ -91,7 +111,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             WITH region_count AS (
                 SELECT COUNT(DISTINCT region) AS total_regions FROM region_av_zone
             )
-            SELECT end_time AT TIME ZONE 'UTC' AS utc_retrieval_timestamp
+            SELECT end_time AS utc_retrieval_timestamp
             FROM retrieval_logs
             WHERE num_prices > 0
             GROUP BY end_time
@@ -104,76 +124,53 @@ class SyncSpotStorage(AbstractSpotStorage):
 
     def get_spot_prices(
         self,
-        ids: Optional[List[int]] = None,
-        regions: Optional[List[str]] = None,
-        av_zones: Optional[List[str]] = None,
-        instance_types: Optional[List[str]] = None,
-        product_descriptions: Optional[List[str]] = None,
+        region: Optional[str] = None,
+        av_zone: Optional[str] = None,
+        instance_type: Optional[str] = None,
+        product_description: Optional[str] = None,
         price_timestamp: Optional[Tuple[datetime, datetime]] = None,
-        retrieval_timestamp: Optional[Tuple[datetime, datetime]] = None,
+        order_by: Optional[OrderCriteria] = OrderCriteria.NO_ORDER,
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-    ) -> Optional[List[Tuple]]:
-        # TODO: Refactor this to use a dictionary instead of a bunch of optional parameters
-        # TODO: REFACTOR FOR RETRIEVAL TIMESTAMP
-        pass
-        query = """
-            SELECT id, region, av_zone, instance_type, product_description, spot_price,
-            price_timestamp AT TIME ZONE 'UTC' AS utc_price_timestamp,
-            retrieval_timestamp AT TIME ZONE 'UTC' AS utc_retrieval_timestamp
-            FROM spot_prices WHERE 1=1
-        """
-        if ids:
-            query += f" AND id IN ({','.join([str(id) for id in ids])})"
+    ) -> Optional[List[RawSpotPrice]]:
+        query_parts = [
+            "SELECT region, av_zone, instance_type, product_description, spot_price, price_timestamp FROM price WHERE 1=1"
+        ]
+        params = []
 
-        if regions and regions != [""]:
-            regions_str = ",".join([f"'{region}'" for region in regions])
-            query += f" AND region IN ({regions_str})"
+        for param, column in [
+            (region, "region"),
+            (av_zone, "av_zone"),
+            (instance_type, "instance_type"),
+            (product_description, "product_description"),
+        ]:
+            if param:
+                query_parts.append(f" AND {column} = %s")
+                params.append(param)
 
-        if av_zones and av_zones != [""]:
-            av_zones_str = ",".join([f"'{av_zone}'" for av_zone in av_zones])
-            query += f" AND av_zone IN ({av_zones_str})"
-
-        if instance_types and instance_types != [""]:
-            instance_types_str = ",".join(
-                [f"'{instance_type}'" for instance_type in instance_types]
-            )
-            query += f" AND instance_type IN ({instance_types_str})"
-
-        if product_descriptions and product_descriptions != [""]:
-            product_descriptions_str = ",".join(
-                [
-                    f"'{product_description}'"
-                    for product_description in product_descriptions
-                ]
-            )
-            query += f" AND product_description IN ({product_descriptions_str})"
-
-        if price_timestamp and price_timestamp != ("", ""):
+        if price_timestamp and any(price_timestamp):
             start_time, end_time = price_timestamp
             if start_time:
-                query += f" AND price_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
+                query_parts.append(" AND price_timestamp >= %s")
+                params.append(start_time)
             if end_time:
-                query += f" AND price_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
-            if not start_time and end_time:
-                raise Exception("price_timestamp end provided without start")
-        if retrieval_timestamp and retrieval_timestamp != ("", ""):
-            start_time, end_time = retrieval_timestamp
-            if start_time:
-                query += (
-                    f" AND retrieval_timestamp >= '{start_time}' AT TIME ZONE 'UTC'"
-                )
-            if end_time:
-                query += f" AND retrieval_timestamp < '{end_time}' AT TIME ZONE 'UTC'"
-            if not start_time and end_time:
-                raise Exception("retrieval_timestamp end provided without start")
+                query_parts.append(" AND price_timestamp < %s")
+                params.append(end_time)
 
         if limit:
-            query += f" LIMIT {limit}"
+            query_parts.append(" LIMIT %s")
+            params.append(limit)
         if offset:
-            query += f" OFFSET {offset}"
+            query_parts.append(" OFFSET %s")
+            params.append(offset)
 
-        results = self._fetch_all(query, ())
+        if order_by == OrderCriteria.TIMESTAMP_ASC:
+            query_parts.append(" ORDER BY price_timestamp ASC")
+        elif order_by == OrderCriteria.TIMESTAMP_DESC:
+            query_parts.append(" ORDER BY price_timestamp DESC")
+
+        query = "".join(query_parts)
+        results = self._fetch_all(query, tuple(params))
         return results
 
     def get_regions(self, spot: Optional[bool] = None) -> List:
@@ -205,7 +202,7 @@ class SyncSpotStorage(AbstractSpotStorage):
             args = ()
 
         result = self._fetch_all(query, args)
-        return [instance_type for _, instance_type in result] if result else []
+        return [instance_type[0] for instance_type in result] if result else []
 
     def get_instances_for_details_insertion(self) -> Dict[str, List[str]]:
         query = """
@@ -247,6 +244,49 @@ class SyncSpotStorage(AbstractSpotStorage):
 
         return incomplete_instance_types
 
+    def get_instance_types_for_benchmarks(self) -> List[str]:
+        query = """
+            SELECT instance_type
+            FROM instance_details
+            WHERE single_core IS NULL OR multi_core IS NULL;
+        """
+        result = self._fetch_all(query)
+        return [instance_type[0] for instance_type in result] if result else []
+
+    def get_on_demand_price(
+        self, region: str, instance_type: str, product_description: str
+    ) -> Optional[float]:
+        query = """
+            SELECT on_demand_price
+            FROM on_demand_prices
+            WHERE id_instance = (
+                SELECT id
+                FROM instance_locations
+                WHERE region = %s AND instance_type = %s AND product_description = %s
+                LIMIT 1
+            )
+            LIMIT 1;
+        """
+        result = self._fetch_one(query, (region, instance_type, product_description))
+        return result[0] if result else None
+
+    def get_all_eviction_risk(
+        self, region: str, instance_type: str, product_description: str
+    ) -> Optional[List[Tuple[float, datetime]]]:
+        query = """
+            SELECT eviction_risk, risk_timestamp
+            FROM eviction_risk
+            WHERE id_instance = (
+                SELECT id
+                FROM instance_locations
+                WHERE region = %s AND instance_type = %s AND product_description = %s
+                LIMIT 1
+            )
+            ORDER BY risk_timestamp ASC;
+        """
+        result = self._fetch_all(query, (region, instance_type, product_description))
+        return result
+
     def insert_on_demand_prices(self, prices: List[OnDemandPrice]) -> int:
         query = """
             WITH ins AS (
@@ -278,7 +318,7 @@ class SyncSpotStorage(AbstractSpotStorage):
                 RETURNING id
             )
             INSERT INTO spot_prices (id_instance, spot_price, price_timestamp)
-            VALUES ((SELECT id FROM ins), %s, %s AT TIME ZONE 'UTC')
+            VALUES ((SELECT id FROM ins), %s, %s)
             ON CONFLICT (id_instance, price_timestamp) DO NOTHING;
         """
         return self._execute_many(query, spot_array)
@@ -304,6 +344,16 @@ class SyncSpotStorage(AbstractSpotStorage):
             for instance_type, details in instance_details.items()
         ]
         return self._execute_many(query, args)
+
+    def insert_benchmarks(
+        self, instance_benchmarks: List[Tuple[float, float, str]]
+    ) -> int:
+        query = """
+            UPDATE instance_details
+            SET single_core = %s, multi_core = %s
+            WHERE instance_type = %s;
+        """
+        return self._execute_many(query, instance_benchmarks)
 
     def insert_new_task(
         self,
@@ -334,7 +384,7 @@ class SyncSpotStorage(AbstractSpotStorage):
         query_retieval = """
             INSERT INTO retrieval_logs (
                 task_id, region, num_prices, num_az, num_it, start_time, end_time
-            ) VALUES (%s, %s, %s, %s, %s, %s AT TIME ZONE 'UTC', %s AT TIME ZONE 'UTC');
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s);
         """
         self._execute_one(
             query_retieval,
@@ -352,24 +402,41 @@ class SyncSpotStorage(AbstractSpotStorage):
         query_task = """
             UPDATE task_logs
             SET
-                exec_finish = NOW() AT TIME ZONE 'UTC',
+                exec_finish = NOW(),
                 task_status = 'finish'::task_status
             WHERE id = %s;
         """
         self._execute_one(query_task, (task_id,))
 
-    def insert_eviction_risk(self, risk: InterruptionDict) -> Optional[int]:
-        query = """
-            INSERT INTO eviction_risk(id_instance, eviction_risk)
-            SELECT id, %s FROM instance_locations
-            WHERE region = %s AND instance_type = %s AND product_description = %s;
-        """
-        params = [
-            (risk_value, region, instance_type, product_description)
-            for (
-                region,
-                instance_type,
-                product_description,
-            ), risk_value in risk.items()
-        ]
+    def insert_eviction_risk(
+        self, risk: InterruptionDict, risk_timestamp: Optional[datetime] = None
+    ) -> Optional[int]:
+        if risk_timestamp:
+            query = """
+                INSERT INTO eviction_risk(id_instance, eviction_risk, risk_timestamp)
+                SELECT id, %s, %s FROM instance_locations
+                WHERE region = %s AND instance_type = %s AND product_description = %s;
+            """
+            params = [
+                (risk_value, risk_timestamp, region, instance_type, product_description)
+                for (
+                    region,
+                    instance_type,
+                    product_description,
+                ), risk_value in risk.items()
+            ]
+        else:
+            query = """
+                INSERT INTO eviction_risk(id_instance, eviction_risk)
+                SELECT id, %s FROM instance_locations
+                WHERE region = %s AND instance_type = %s AND product_description = %s;
+            """
+            params = [
+                (risk_value, region, instance_type, product_description)
+                for (
+                    region,
+                    instance_type,
+                    product_description,
+                ), risk_value in risk.items()
+            ]
         return self._execute_many(query, params)

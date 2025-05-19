@@ -33,7 +33,7 @@ function test_function() {
 cd "$(dirname "$0")/.."
 SERVICE=$1
 AWS_ACCOUNT=$2
-SERVICES=("api" "retrieval" "ondemand" "eviction" "instancedetails")
+SERVICES=("api" "retrieval" "ondemand" "eviction" "instancedetails" "createdataset")
 
 if [ -z "$SERVICE" ]; then
     echo "Please provide a service name."

@@ -94,7 +94,7 @@ def load_file(file_name: str) -> dict:
 
     except Exception as e:
         print(f"Error in load_file: {e}")
-        return None
+        return {}
 
 
 def list_files() -> list[str]:
@@ -164,7 +164,6 @@ if __name__ == "__main__":
         print("Start time must be provided if end time is provided")
         exit(1)
 
-    start_time, end_time = False, False
     if args.start:
         if not args.end:
             end_time = datetime.now(tz=timezone.utc)

@@ -6,7 +6,16 @@ from .info import (
     OnDemandPriceResponse,
     ZoneListResponse,
 )
-from .provision import Region, InstanceArchitecture, ProvisionPlan, EventType
+from .provision import (
+    Region,
+    InstanceArchitecture,
+    ProvisionPlan,
+    EventType,
+    InstanceRequirements,
+    ProductDescription,
+    ProvisionInstanceOrderCriteria,
+    InstanceTypesProvision,
+)
 
 __all__ = [
     "AuthBody",
@@ -21,4 +30,8 @@ __all__ = [
     "InstanceArchitecture",
     "ProvisionPlan",
     "EventType",
+    "InstanceRequirements",
+    "ProductDescription",
+    "ProvisionInstanceOrderCriteria",
+    "InstanceTypesProvision",
 ]

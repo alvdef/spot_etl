@@ -1,5 +1,5 @@
 import logging
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 import os
 import boto3
 from datetime import datetime
@@ -11,7 +11,7 @@ from aws.exceptions import (
     MaxQuotaError,
     InsufficientInstanceCapacityError,
 )
-from models import AWSMetrics
+from models import CloudwatchMetrics, CloudwatchDimensions, CloudwatchKeyValue
 
 
 class S3Manager:
@@ -122,47 +122,58 @@ class CloudWatchManager:
             else boto3.client("cloudwatch")
         )
 
-    def put_metrics_data(
-        self,
-        id: str,
-        namespace: str,
-        metric_data: AWSMetrics,
-        timestamp: Optional[datetime] = None,
-    ) -> bool:
+    def put_metrics_data(self, namespace: str, metrics: CloudwatchMetrics) -> bool:
         """
         Publishes metrics data points to Amazon CloudWatch. Only "Count" unit is supported.
 
         Args:
-        - id (str): The ID of the task.
-        - namespace (str): The namespace for the metric data.
-        - metric_data (Dict[str, float]): A dictionary containing the metric data points.
-        - timestamp (Optional[datetime]): The timestamp for the metric data points. Defaults to the current time.
-        """
-        if timestamp is None:
-            timestamp = datetime.now()
+            - namespace (str): The namespace for the metric data.
+            - metrics (CloudwatchMetrics): A list of dictionaries containing the metric data points.
 
-        transformed_metric_data = [
-            {
-                "MetricName": key,
-                "Dimensions": [
-                    {
-                        "Name": "TaskId",
-                        "Value": id,
-                    }
-                ],
-                "Timestamp": timestamp,
-                "Value": value,
-                "Unit": "Count"  # Assuming the unit is "Count". Adjust as necessary.
-            }
-            for key, value in metric_data.items()
-        ]
+        Returns:
+            - bool: True if the metric data was successfully published, False otherwise.
+        """
         try:
-            self.cloudwatch.put_metric_data(Namespace=namespace, MetricData=transformed_metric_data)
+            self.cloudwatch.put_metric_data(Namespace=namespace, MetricData=metrics)
             return True
 
         except Exception as error:
             logging.error(f"Failed to put metric data: {error}")
             return False
+
+    @staticmethod
+    def format_metric_data(
+        key_value: CloudwatchKeyValue,
+        dimensions: Optional[CloudwatchDimensions],
+        timestamp: Optional[datetime] = None,
+    ) -> CloudwatchMetrics:
+        """
+        Formats the metric data for CloudWatch.
+
+        Args:
+            - key_value (CloudwatchKeyValue): A dictionary containing the metric data points.
+            - dimensions (Optional[CloudwatchDimensions]): A dictionary containing the dimensions for the metric data.
+            - timestamp (Optional[datetime]): The timestamp for the metric data points. Defaults to the current time.
+
+        Returns:
+            - CloudwatchMetrics: A list of dictionaries containing the formatted metric data.
+        """
+        return [
+            {
+                "MetricName": key_metric,
+                "Dimensions": [
+                    {
+                        "Name": key_dim,
+                        "Value": value_dim,
+                    }
+                    for key_dim, value_dim in dimensions.items()
+                ] if dimensions else [],
+                "Timestamp": timestamp if timestamp else datetime.now(),
+                "Value": value_metric,
+                "Unit": "Count",
+            }
+            for key_metric, value_metric in key_value.items()
+        ]
 
 
 class SpotFleetManager:
@@ -193,6 +204,36 @@ class SpotFleetManager:
             .get("AvailabilityZone", "N/A"),
             "Lifecycle": instance.get("Lifecycle", "N/A"),
         }
+
+    def _get_instance_details(
+        self, instances: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        instance_details = []
+        for instance in instances:
+            instance_type = instance.get("InstanceType")
+            az = instance.get("AvailabilityZone")
+
+            vcpus = self._get_instance_vcpus(instance_type) if instance_type else 0
+
+            instance_details.append(
+                {
+                    "InstanceId": instance.get("InstanceId"),
+                    "InstanceType": instance_type,
+                    "AvailabilityZone": az,
+                    "VCPUs": vcpus,
+                    "Lifecycle": instance.get("LifecycleType"),
+                }
+            )
+
+        return instance_details
+
+    def _get_instance_vcpus(self, instance_type: str) -> int:
+        response = self.ec2.describe_instance_types(InstanceTypes=[instance_type])
+        return (
+            response.get("InstanceTypes", [{}])[0]
+            .get("VCpuInfo", {})
+            .get("DefaultVCpus", 0)
+        )
 
     def create_spot_fleet(
         self, availability_zone: str, instance_type: str, num_spots: int
@@ -296,6 +337,99 @@ class SpotFleetManager:
             ),
         }
         return fleet_details
+
+    def launch_spot_fleet_by_vcpus(self, target_vcpus: int) -> Dict[str, Any]:
+        """
+        Attempts to launch a spot fleet with the specified number of vCPUs.
+
+        Args:
+            target_vcpus (int): The target number of vCPUs for the spot fleet.
+
+        Returns:
+            dict: A dictionary containing information about the launched spot fleet,
+                including how AWS allocated the instances.
+        """
+        try:
+            tags = [
+                {"Key": "Date", "Value": str(datetime.now())},
+                {"Key": "TargetVCPUs", "Value": str(target_vcpus)},
+                {"Key": "SpotExperiment", "Value": "True"},
+            ]
+
+            fleet_launch_response = self.ec2.create_fleet(
+                Type="instant",
+                TargetCapacitySpecification={
+                    "TotalTargetCapacity": target_vcpus,
+                    "OnDemandTargetCapacity": 0,
+                    "SpotTargetCapacity": target_vcpus,
+                    "DefaultTargetCapacityType": "spot",
+                    "TargetCapacityUnitType": "vcpu",
+                },
+                SpotOptions={
+                    "AllocationStrategy": "price-capacity-optimized",
+                    "InstanceInterruptionBehavior": "terminate",
+                },
+                LaunchTemplateConfigs=[
+                    {
+                        "LaunchTemplateSpecification": {
+                            "LaunchTemplateName": self.TEMPLATE_SPEC_NAME,
+                            "Version": "$Latest",
+                        },
+                        "Overrides": [
+                            {
+                                "ImageId": self.IMAGE_ID,
+                                "InstanceRequirements": {
+                                    "VCpuCount": {"Min": 1},
+                                    "MemoryMiB": {"Min": 0},
+                                    "AllowedInstanceTypes": ["c5*", "c6i*", "c7i*"],
+                                },
+                            }
+                        ],
+                    }
+                ],
+                TagSpecifications=[{"ResourceType": "instance", "Tags": tags}],
+            )
+
+            # Check for errors in the response
+            if "Errors" in fleet_launch_response and fleet_launch_response["Errors"]:
+                error_msg = fleet_launch_response["Errors"][0]["ErrorMessage"]
+                return {
+                    "Error": error_msg,
+                    "TargetVCPUs": target_vcpus,
+                    "Status": "Failed",
+                }
+
+            # Get instance details directly from the response
+            instances = fleet_launch_response.get("Instances", [])
+            if not instances:
+                return {
+                    "Error": "No instances were launched",
+                    "TargetVCPUs": target_vcpus,
+                    "Status": "Failed",
+                }
+
+            instance_details = self._get_instance_details(instances)
+
+            fleet_details = {
+                "FleetId": fleet_launch_response["FleetId"],
+                "Tags": tags,
+                "TargetVCPUs": target_vcpus,
+                "AllocatedVCPUs": sum(
+                    instance["VCPUs"] for instance in instance_details
+                ),
+                "Instances": instance_details,
+                "Status": (
+                    "Partial"
+                    if len(instance_details) > 0
+                    else "Failed" if len(instance_details) == 0 else "Success"
+                ),
+            }
+
+            return fleet_details
+
+        except Exception as e:
+            print(e)
+            return {"Error": str(e), "TargetVCPUs": target_vcpus, "Status": "Failed"}
 
     def get_spot_fleet_status(self, fleet_ids: List[str]) -> dict:
         """

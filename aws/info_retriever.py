@@ -15,8 +15,6 @@ from models.index import OnDemandPrice, RawSpotPrice
 
 from .utils import format_tuple
 
-type InstanceInformation = None
-
 
 async def download_file(session, url, directory):
     async with session.get(url) as response:
@@ -69,7 +67,7 @@ class AWSInfoRetriever:
     def __init__(
         self,
         region: Optional[str] = None,
-        instance_types_filter: Dict = FI,
+        instance_types_filter=FI,
         product_description: List[str] = PD,
     ):
         """
@@ -89,8 +87,8 @@ class AWSInfoRetriever:
             self.region = region if region else self.ec2.meta.region_name
             self.product_description = product_description
             self.__instance_types_filter = instance_types_filter
-            self.__availability_zones = []
-            self.__instance_types = []
+            self.__availability_zones: Dict[str, str] = {}
+            self.__instance_types: List[str] = []
 
         except botocore.exceptions.NoRegionError as e:
             print(
@@ -107,23 +105,23 @@ class AWSInfoRetriever:
         ]
 
     @property
-    def availability_zones(self) -> list:
+    def availability_zones(self) -> List[str]:
         """
         Returns a list of all availability zones for the instance's region
         """
         if not self.__availability_zones:
-            self.__availability_zones = list()
+            self.__availability_zones = dict()
             describe_args = {}
             try:
                 while True:
                     response = self.ec2.describe_availability_zones(**describe_args)
-                    for zone in response["AvailabilityZones"]:
-                        (
-                            self.__availability_zones.append(zone["ZoneName"])
-                            if "ZoneName" in zone
-                            else ""
-                        )
-
+                    self.__availability_zones.update(
+                        {
+                            zone["ZoneName"]: zone["ZoneId"]
+                            for zone in response["AvailabilityZones"]
+                            if "ZoneName" in zone and "ZoneId" in zone
+                        }
+                    )
                     if "NextToken" not in response or response["NextToken"] == "":
                         break
                     describe_args["NextToken"] = response["NextToken"]
@@ -137,10 +135,20 @@ class AWSInfoRetriever:
                 )
                 return []
 
+        return list(self.__availability_zones.keys())
+
+    def get_availability_zones_ids(self) -> Dict[str, str]:
+        """
+        Returns a dictionary of availability zone names and their corresponding IDs.
+        """
+        # If availability zones have not been fetched yet, fetch them
+        if not self.__availability_zones:
+            self.availability_zones
+
         return self.__availability_zones
 
     @property
-    def instance_types(self) -> list:
+    def instance_types(self) -> List[str]:
         """
         Returns a list of all spot prices for the specified instance type and operating system in the specified availability zone.
         """
@@ -244,6 +252,9 @@ class AWSInfoRetriever:
                             "Architectures": instance_type.get("ProcessorInfo", {}).get(
                                 "SupportedArchitectures", None
                             ),
+                            "Manufacturer": instance_type.get("ProcessorInfo", {}).get(
+                                "Manufacturer", None
+                            ),
                         }
                         for instance_type in response["InstanceTypes"]
                     }
@@ -266,12 +277,14 @@ class AWSInfoRetriever:
         """
         end_time = start_time + timedelta(hours=1)
         try:
+            availability_zones_ids = self.get_availability_zones_ids()
             spot_prices = self.__request_spot_info(
                 self.ec2,
                 self.instance_types,
                 self.product_description,
                 start_time,
                 end_time,
+                availability_zones_ids,
             )
         except botocore.exceptions.ClientError as e:
             print(
@@ -288,6 +301,7 @@ class AWSInfoRetriever:
         prod_desc: List[str],
         start_time: datetime,
         end_time: datetime,
+        availability_zones_ids: Dict[str, str],
         av_zone: str | None = None,
     ) -> List[Tuple]:
         """
@@ -320,8 +334,7 @@ class AWSInfoRetriever:
             response = ec2_client.describe_spot_price_history(**describe_args)
             for price_info in response["SpotPriceHistory"]:
                 if date_ok(start_time, end_time, price_info["Timestamp"]):
-                    si_price.append(format_tuple(price_info))
-
+                    si_price.append(format_tuple(price_info, availability_zones_ids))
             if (
                 "NextToken" not in response
                 or response["NextToken"] == ""

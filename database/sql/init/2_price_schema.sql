@@ -10,28 +10,41 @@ CREATE TABLE IF NOT EXISTS instance_locations (
 );
 CREATE INDEX IF NOT EXISTS I_reg_it_pd_instance_locations ON instance_locations (region, instance_type, product_description);
 
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS region_av_zone AS
+SELECT DISTINCT region, av_zone
+FROM instance_locations;
+CREATE UNIQUE INDEX I_region_av_zone ON region_av_zone (region, av_zone);
+
+
+-- not fk from instance_locations because insertions are done in instance_locations first
 CREATE TABLE IF NOT EXISTS instance_details (
-    instance_type        TEXT NOT NULL PRIMARY KEY,
+    instance_type        TEXT NOT NULL PRIMARY KEY, 
     vcpu                 INTEGER,
     memory               FLOAT,
     mem_per_vcpu         FLOAT,
-    architectures        TEXT[]
+    architectures        TEXT[],
+    single_core          FLOAT,
+    multi_core           FLOAT
 );
+
 
 CREATE TABLE IF NOT EXISTS spot_prices (
-    id                  BIGSERIAL NOT NULL PRIMARY KEY,
+    id                  BIGSERIAL NOT NULL,
     id_instance         INTEGER NOT NULL,
     spot_price          FLOAT NOT NULL,
-    price_timestamp     TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
-    
-    CONSTRAINT unique_spot_prices UNIQUE (id_instance, price_timestamp),
-    CONSTRAINT raw_spot_prices_spot_price CHECK (spot_price > 0),
-    CONSTRAINT raw_spot_prices_price_timestamp CHECK (price_timestamp <= NOW()),
+    price_timestamp     TIMESTAMPTZ NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
 
+    PRIMARY KEY (id, price_timestamp),
+
+    CONSTRAINT uq_spot_prices_id_instance_price_timestamp UNIQUE (id_instance, price_timestamp),
+    CONSTRAINT chk_spot_prices_spot_price_positive CHECK (spot_price > 0),
+    CONSTRAINT chk_spot_prices_price_timestamp_current CHECK (price_timestamp <= NOW()),
+	
     FOREIGN KEY (id_instance) REFERENCES instance_locations(id)
-);
-CREATE INDEX IF NOT EXISTS I_id_instance_spot_prices ON spot_prices (id_instance);
-CREATE INDEX IF NOT EXISTS I_price_timestamp_spot_prices ON spot_prices (price_timestamp);
+) PARTITION BY RANGE (price_timestamp);
+CREATE INDEX ON spot_prices (id_instance);
+CREATE INDEX ON spot_prices using BRIN (price_timestamp);
 
 
 CREATE TABLE IF NOT EXISTS on_demand_prices(
@@ -48,23 +61,24 @@ CREATE INDEX IF NOT EXISTS I_id_instance_on_demand_prices ON on_demand_prices (i
 
 
 CREATE TABLE IF NOT EXISTS eviction_risk (
-    id                   BIGSERIAL NOT NULL PRIMARY KEY,
+    id                   BIGSERIAL NOT NULL,
     id_instance          INTEGER NOT NULL,
     eviction_risk        INTEGER NOT NULL,
     risk_timestamp       TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
 
-    CONSTRAINT unique_eviction_risk UNIQUE (id_instance, risk_timestamp),
-    CONSTRAINT eviction_risk_constraint CHECK (eviction_risk <= 4),
-    CONSTRAINT risk_timestamp_constraint CHECK (risk_timestamp <= NOW()),
+    PRIMARY KEY (id, risk_timestamp),
+    
+    CONSTRAINT uq_eviction_risk UNIQUE (id_instance, risk_timestamp),
+    CONSTRAINT chk_eviction_risk_le_4 CHECK (eviction_risk <= 4),
+    CONSTRAINT chk_eviction_risk_risk_timestamp_current CHECK (risk_timestamp <= NOW()),
 
     FOREIGN KEY (id_instance) REFERENCES instance_locations(id)
-);
-CREATE INDEX IF NOT EXISTS I_id_instance_eviction_risk ON eviction_risk (id_instance);
-CREATE INDEX IF NOT EXISTS I_risk_timestamp_eviction_risk ON eviction_risk (risk_timestamp);
+) PARTITION BY RANGE (risk_timestamp);
+CREATE INDEX ON eviction_risk (id_instance);
+CREATE INDEX ON eviction_risk using BRIN (risk_timestamp);
 
 
--- REFRESH MATERIALIZED VIEW CONCURRENTLY prices;
-CREATE MATERIALIZED VIEW IF NOT EXISTS price AS
+CREATE VIEW price AS
 SELECT 
     il.id AS id_instance,
     il.region,
@@ -76,10 +90,8 @@ SELECT
     id.mem_per_vcpu,
     id.architectures,
     sp.spot_price,
-    sp.price_timestamp AS spot_price_timestamp,
-    sp.id AS id_spot_price,
+    sp.price_timestamp,
     odp.on_demand_price,
-    er.id AS id_eviction_risk,
     er.eviction_risk
 FROM 
     instance_locations il
@@ -89,40 +101,73 @@ LEFT JOIN
     spot_prices sp ON il.id = sp.id_instance
 LEFT JOIN 
     on_demand_prices odp ON il.id = odp.id_instance
-LEFT JOIN 
-    (
-        SELECT id, id_instance, eviction_risk
-        FROM (
-            SELECT id, id_instance, eviction_risk,
-                   ROW_NUMBER() OVER (PARTITION BY id_instance ORDER BY risk_timestamp DESC) as rn
-            FROM eviction_risk
-        ) tmp
-        WHERE rn = 1
-    ) er ON il.id = er.id_instance;
-CREATE UNIQUE INDEX I_id_spot_eviction_prices ON prices (id_spot_price, id_eviction_risk);  -- Unique index to perform REFRESH VIEW CONCURRENTLY
-CREATE INDEX IF NOT EXISTS I_reg_it_pd_prices ON prices (region, instance_type, product_description);
-CREATE INDEX IF NOT EXISTS I_spot_timestamp_prices ON prices (spot_price_timestamp);
--- CREATE INDEX IF NOT EXISTS I_id_instance_prices ON prices (id_instance);
+LEFT JOIN LATERAL (
+    SELECT er.eviction_risk
+    FROM eviction_risk er
+    WHERE er.id_instance = il.id
+      AND er.risk_timestamp <= sp.price_timestamp
+    ORDER BY er.risk_timestamp DESC
+    LIMIT 1
+) er ON true;
 
 
-SELECT cron.schedule(
-  'price',
-  '20 * * * *',
-  $CRON$ REFRESH MATERIALIZED VIEW CONCURRENTLY price; $CRON$
-);
-SELECT * FROM cron.job;
-UPDATE cron.job SET database = 'spot' WHERE jobid = 3;
--- SELECT cron.unschedule('prices');
+CREATE OR REPLACE VIEW aws_instance_info AS
+SELECT
+    instance_type,
+    instance_family,
+    generation,
+    modifiers,
+    -- Processor
+    modifiers ~ 'a' AS amd,
+    modifiers ~ 'g' AS graviton,
+    modifiers ~ 'i' AS intel,
+    -- Additional capabilities
+    modifiers ~ 'b' AS block_storage_opt,
+    modifiers ~ 'd' AS instance_store_volumes,
+    modifiers ~ 'e' AS extra_storage_memory,
+    modifiers ~ 'flex' AS flex_instance,
+    modifiers ~ 'n' AS network_ebs_opt,
+    modifiers ~ 'q' AS qualcomm_inference_opt,
+    modifiers ~ 'z' AS high_frequency,
+    size,
+    is_metal
+FROM (
+    SELECT
+        instance_type,
+        -- Instance family (letters until first digit)
+        regexp_replace(instance_type, '^([a-z]+)[0-9].*$', '\1') AS instance_family,
+        -- Generation
+        regexp_replace(instance_type, '^[a-z]+([0-9]+).*$', '\1')::integer AS generation,
+        -- Extract modifier section (between generation number and dot/end)
+	    regexp_replace(instance_type, '^[a-z]+[0-9]+([a-z]*).*$', '\1') AS modifiers,
+        -- Size
+        regexp_replace(instance_type, '^[a-z]+[0-9]+[a-z]*\.?(-?flex)?(.*)$', '\2') AS size,
+        -- Metal / No metal
+        instance_type ~ 'metal' AS is_metal
+    FROM instance_details
+) subquery;
 
 
--- REFRESH MATERIALIZED VIEW region_av_zone;
-CREATE MATERIALIZED VIEW IF NOT EXISTS region_av_zone AS
-SELECT DISTINCT region, av_zone
-FROM spot_prices;
-CREATE UNIQUE INDEX I_region_av_zone ON region_av_zone (region, av_zone);
+CREATE MATERIALIZED VIEW IF NOT EXISTS latest_spot_prices AS 
+SELECT DISTINCT ON (id_instance) id_instance,
+    spot_price,
+    price_timestamp
+   FROM spot_prices sp
+  WHERE price_timestamp >= (now() - '30 days'::interval) AND price_timestamp <= now()
+  ORDER BY id_instance, price_timestamp DESC;
 
-SELECT cron.schedule(
-  'region_av_zone',
-  '0 0 * * *',
-  $CRON$ REFRESH MATERIALIZED VIEW region_av_zone; $CRON$
-);
+CREATE OR REPLACE VIEW last_price_no_av_zone
+AS SELECT il.region,
+    il.instance_type,
+    il.product_description,
+    avg(lsp.spot_price) AS avg_spot_price,
+    max(id.vcpu) AS vcpu,
+    max(id.mem_per_vcpu) AS mem_per_vcpu,
+    max(id.memory) AS memory,
+    max(id.single_core) AS single_core,
+    max(id.multi_core) AS multi_core
+   FROM instance_locations il
+     LEFT JOIN instance_details id ON il.instance_type = id.instance_type
+     LEFT JOIN latest_spot_prices lsp ON il.id = lsp.id_instance
+  GROUP BY il.region, il.instance_type, il.product_description
+  

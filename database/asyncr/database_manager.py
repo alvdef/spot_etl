@@ -3,6 +3,7 @@ import os
 from typing import Union
 from dotenv import load_dotenv
 import asyncpg
+from sshtunnel import SSHTunnelForwarder
 
 from ..interfaces import AbstractDatabaseManager
 
@@ -12,6 +13,7 @@ TIMEOUT_CLOSE = 2
 class AsyncpgDatabaseManager(AbstractDatabaseManager):
     _pool = None
     _pooled = None
+    _tunnel = None
 
     @classmethod
     async def initialize(cls, pool=True):
@@ -25,10 +27,34 @@ class AsyncpgDatabaseManager(AbstractDatabaseManager):
                 "database": str(os.getenv("DB_NAME")),
                 "port": str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432,
             }
+            cls._ssh_params = (
+                {
+                    "ssh_address_or_host": os.getenv("SSH_HOST"),
+                    "ssh_username": os.getenv("SSH_USER"),
+                    "ssh_private_key": os.getenv("SSH_PRIVATE_KEY_PATH"),
+                    "remote_bind_address": (
+                        cls._db_params["host"],
+                        cls._db_params["port"],
+                    ),
+                }
+                if os.getenv("SSH_HOST")
+                else None
+            )
 
         except Exception as e:
             print(f"Error loading environment variables: {e}")
             raise e
+
+        if cls._ssh_params:
+            try:
+                cls._tunnel = SSHTunnelForwarder(**cls._ssh_params)
+                cls._tunnel.start()
+                cls._db_params["host"] = cls._tunnel.local_bind_host
+                cls._db_params["port"] = cls._tunnel.local_bind_port
+
+            except Exception as e:
+                print(f"Error starting SSH tunnel: {e}")
+                raise e
 
         if pool:
             try:

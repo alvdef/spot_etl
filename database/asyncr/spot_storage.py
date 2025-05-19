@@ -1,5 +1,5 @@
 import asyncio
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -8,8 +8,49 @@ from .database_manager import AsyncpgDatabaseManager
 from ..utils import build_price_query
 
 
+class InstanceTypeRatio(NamedTuple):
+    instance_type: str
+    vcpu: int
+    avg_spot_price: float
+    mem_per_vcpu: float
+    single_core: float
+
+
 class AsyncSpotStorage(AbstractSpotStorage):
     # Getters for prices
+    async def get_instance_types_ratios(
+        self, region: str, product_description: str, mem_per_vcpu: Optional[int], limit: int
+    ) -> List[InstanceTypeRatio]:
+        # uses:<Record instance_type='z1d.large' vcpu=2 avg_spot_price=0.08866666666666667 mem_per_vcpu=8192.0 single_core=1650.843899>
+        query = """
+            SELECT
+                instance_type,
+                vcpu,
+                avg_spot_price,
+                mem_per_vcpu,
+                single_core
+            FROM last_price_no_av_zone
+            WHERE
+                region = $1 AND
+                product_description = $2
+            """
+        args: list = [region, product_description]
+        if mem_per_vcpu is not None:
+            query += " AND mem_per_vcpu >= $3"
+            args.append(mem_per_vcpu)
+
+        if limit > 0:
+            query += " LIMIT $4"
+            args.append(limit)
+
+        conn = await AsyncpgDatabaseManager.get_connection()
+        try:
+            return await conn.fetch(query, *args)
+
+        except Exception as e:
+            print(f"Error in get_instance_types_ratios: {type(e).__name__}, {e.args}")
+            return []
+
     async def get_provision_plan(
         self,
         region: str,
@@ -75,11 +116,11 @@ class AsyncSpotStorage(AbstractSpotStorage):
             SELECT
                 region, av_zone, instance_type, product_description,
                 spot_price, on_demand_price, eviction_risk, vcpu, memory
-            FROM price r
-            WHERE r.region = $1
-            AND r.instance_type = $2
-            AND r.product_description = $3
-            ORDER BY r.spot_price_timestamp DESC, r.spot_price ASC
+            FROM price p
+            WHERE p.region = $1
+            AND p.instance_type = $2
+            AND p.product_description = $3
+            ORDER BY p.price_timestamp DESC, p.spot_price ASC
             LIMIT 1;
         """
 
@@ -108,23 +149,6 @@ class AsyncSpotStorage(AbstractSpotStorage):
         except Exception as e:
             print(f"Error in get_last_spot_price: {type(e).__name__}, {e.args}")
             return {}
-
-    async def get_last_price(self):
-        connection = await AsyncpgDatabaseManager.get_connection()
-        try:
-            query = "SELECT * FROM price_retrieval ORDER BY retrieval_timestamp DESC LIMIT 1"
-            result = await connection.fetch(query)
-            if not result:
-                return None
-
-            spot_prices = await self.get_spot_prices(ids=[result[0][0]])
-            return None if not spot_prices else spot_prices[0]
-
-        except Exception as e:
-            print(f"Error in get_last_price: {e}")
-            return None
-        finally:
-            await AsyncpgDatabaseManager.release_connection(connection)
 
     async def get_spot_prices(
         self,

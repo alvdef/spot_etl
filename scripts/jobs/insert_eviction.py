@@ -12,7 +12,7 @@ import requests
 from database import SyncSpotStorage, Psycopg2DatabaseManager
 from models.index import InterruptionResponse, InterruptionDict
 from aws import AWSActionExecutor
-from models import AWSMetrics
+from models import CloudwatchKeyValue
 
 URL_INTERRUPTIONS = "https://spot-bid-advisor.s3.amazonaws.com/spot-advisor-data.json"
 
@@ -39,7 +39,7 @@ def get_ec2_spot_interruption() -> Optional[InterruptionResponse]:
     return spot_advisor
 
 
-def main() -> Tuple[bool, AWSMetrics]:
+def main() -> Tuple[bool, CloudwatchKeyValue]:
     metrics = {
         "num_regions": 0,
         "num_prices": 0,
@@ -85,8 +85,9 @@ def lambda_handler(event, context):
     )
 
     result, metrics = main()
-    uploaded = AWSActionExecutor().put_metrics_data(
-        task_id, "Spot/InsertEviction", metrics, invoke_time
+    exec = AWSActionExecutor()
+    uploaded = exec.put_metrics_data(
+        "Spot/InsertEviction", exec.format_metric_data(metrics, {}, invoke_time)
     )
     if not uploaded:
         raise Exception("An error occurred while uploading metrics")

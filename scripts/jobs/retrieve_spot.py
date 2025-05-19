@@ -1,10 +1,20 @@
-from typing import Dict, Union
+"""
+metrics:
+ - num_regions
+ > num retrieved (per region)
+ > num inserted (per region)
+ * two metrics per region, retrieved and inserted. has task_id and region as a dimension
+"""
+
+from collections import defaultdict
+from typing import Dict, Tuple, Union
 import concurrent.futures
 from datetime import datetime, timezone
-
 from aws import AWSInfoRetriever
+from aws.action_executor import AWSActionExecutor
 from database import Psycopg2DatabaseManager, SyncSpotStorage
 from scripts.script_utils import handle_dates, date_range
+from models import CloudwatchKeyValue
 
 
 def region_retrieval_spot(
@@ -25,18 +35,20 @@ def region_retrieval_spot(
     try:
         ec2_reg = AWSInfoRetriever(region)
         storage = SyncSpotStorage()
-        num_prices = 0
+        num_retrieved, num_inserted = 0, 0
         for hour in date_range(start=start_time, end=end_time):
-            get_spot_prices_hour = ec2_reg.get_spot_prices_hour(hour)
-            num_prices += len(get_spot_prices_hour)
-            inserted_prices = storage.insert_spot_prices(region, get_spot_prices_hour)
+            spot_prices_hour = ec2_reg.get_spot_prices_hour(hour)
+            num_retrieved += len(spot_prices_hour)
+            inserted_prices = storage.insert_spot_prices(region, spot_prices_hour)
+            num_inserted += inserted_prices
             print(
-                f"{hour.strftime('%Y-%m-%d %H:%M:%S')}   {region:<15} -- {inserted_prices:>3} inserted. {len(get_spot_prices_hour):>3} retrieved."
+                f"{hour.strftime('%Y-%m-%d %H:%M:%S')}   {region:<15} -- {inserted_prices:>3} inserted. {len(spot_prices_hour):>3} retrieved."
             )
 
         stats = {
             "region": region,
-            "num_prices": num_prices,
+            "num_retrieved": num_retrieved,
+            "num_inserted": num_inserted,
             "num_az": len(ec2_reg.availability_zones),
             "num_it": len(ec2_reg.instance_types),
         }
@@ -51,7 +63,7 @@ def main(
     start: Union[datetime, bool],
     end: Union[datetime, bool],
     id: str = "",
-) -> bool:
+) -> Tuple[bool, CloudwatchKeyValue, str]:
     """
     Retrieve spot prices for a given time range and store them in a database.
 
@@ -62,22 +74,28 @@ def main(
     Returns:
     - str or bool: A string with the number of retrieved spot prices and the time range, or False if an error occurred.
     """
+    metrics: CloudwatchKeyValue = defaultdict(int)
+    task_id = ""
+
     try:
         Psycopg2DatabaseManager.initialize()
         storage = SyncSpotStorage()
         task_id = (
             storage.insert_new_task(task="retrieval", task_id=id)
-            if id != ""
+            if id
             else storage.insert_new_task(task="retrieval")
         )
         if not task_id:
             print("Error creating task")
-            return False
-        print(task_id)
+            return False, metrics, ""
+    except Exception as e:
+        print(f"Error on creating the task: {e}")
+        return False, metrics, ""
 
+    try:
         print(f"Starting at {datetime.now(tz=timezone.utc)} for {task_id}")
 
-        if start is None:
+        if start is False:
             last_retrieval = storage.get_last_retrieval_timestamp()
             start = last_retrieval if last_retrieval else False
 
@@ -85,14 +103,13 @@ def main(
 
         if start_time >= end_time:
             print("Start time is greater than end time")
-            return False
+            return False, metrics, task_id
         ec2_info = AWSInfoRetriever()
 
         regions = ec2_info.regions
         print(f"Got the following regions: {regions}")
         print(f"Spot prices {start_time} - {end_time}")
 
-        new_prices = 0
         with concurrent.futures.ThreadPoolExecutor() as exec:
             futures = [
                 exec.submit(region_retrieval_spot, region, start_time, end_time)
@@ -101,23 +118,47 @@ def main(
 
         for future in concurrent.futures.as_completed(futures):
             reg_stats = future.result()
-            new_prices += reg_stats["num_prices"]  # type: ignore
+            metrics[f"{reg_stats["region"]}_retrieved"] += reg_stats["num_retrieved"]  # type: ignore
+            metrics[f"{reg_stats["region"]}_inserted"] += reg_stats["num_inserted"]  # type: ignore
             storage.insert_retrieval_log(task_id, reg_stats, start_time, end_time)
 
+        num_retrieved = sum([metrics[f"{region}_retrieved"] for region in regions])
+        num_inserted = sum([metrics[f"{region}_inserted"] for region in regions])
         print(
-            f"Retrieval finish. {len(regions)} regions -- {new_prices} prices -- {start_time} - {end_time}. "
+            f"Retrieval finish. {len(regions)} regions -- {num_retrieved} retrieved -- {num_inserted} inserted -- {start_time} - {end_time}. "
         )
-        return True
-
+        return True, metrics, task_id
     except Exception as e:
         print(f"Error on main: {e}")
-        return False
+        return False, metrics, task_id
+
+
+def prepare_metrics(metrics, task_id, invoke_time):
+    metrics_def = []
+
+    for key, value in metrics.items():
+        region, action = key.rsplit("_", 1)
+        metric_data = {action: value}
+        dimensions = {"Region": region}
+        formatted_metric = AWSActionExecutor().format_metric_data(
+            metric_data, dimensions, invoke_time
+        )[0]
+        metrics_def.append(formatted_metric)
+
+    return metrics_def
 
 
 def lambda_handler(event, context):
     task_id = event.get("id", "default")
     start = event.get("start_time", False)
     end = event.get("end_time", False)
+
+    invoke_time_str = event.get("time", None)
+    invoke_time = (
+        datetime.strptime(invoke_time_str, "%Y-%m-%dT%H:%M:%SZ")
+        if invoke_time_str
+        else None
+    )
 
     start_time = (
         datetime.strptime(start, "%Y-%m-%d-%H").astimezone(timezone.utc)
@@ -128,7 +169,18 @@ def lambda_handler(event, context):
         datetime.strptime(end, "%Y-%m-%d-%H").astimezone(timezone.utc) if end else False
     )
 
-    result = main(start_time, end_time, task_id)
+    result, metrics, task_id = main(start_time, end_time, task_id)
+
+    metrics_def = prepare_metrics(metrics, task_id, invoke_time)
+    metrics_def.append(
+        AWSActionExecutor().format_metric_data(
+            {"num_regions": len(metrics) / 2}, {}, invoke_time
+        )[0]
+    )
+    uploaded = AWSActionExecutor().put_metrics_data("Spot/RetrieveSpot", metrics_def)
+    if not uploaded:
+        raise Exception("An error occurred while uploading metrics")
+
     if result is False:
         raise Exception("An error occurred while processing the task")
 

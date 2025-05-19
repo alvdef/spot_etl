@@ -68,6 +68,19 @@ services:
     depends_on:
       - db
 
+  createdataset:
+    build:
+      context: ..
+      dockerfile: deployment/createdataset/Dockerfile
+    container_name: createdataset
+    restart: unless-stopped
+    ports:
+      - 9000:8080
+    env_file:
+      - ../.env.remote
+    depends_on:
+      - db
+
   db:
     image: postgres:latest
     container_name: db_spot

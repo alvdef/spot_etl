@@ -199,7 +199,6 @@ def main():
         product_description=OS_FILTER,
     )
     availability_zones = aws_info.availability_zones
-
     # filtra las instancias que tienen algun modificador como d(isk) o n(etwork)
     instance_types = [
         instance_type

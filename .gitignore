@@ -41,3 +41,4 @@ dist-ssr
 
 # environment
 lambda_uploads
+_*

@@ -1,0 +1,90 @@
+start_date: 2024-09-16
+end_date: 2024-12-05
+
+regions:
+  - ap-northeast-1
+  - ap-northeast-2 
+  - ap-northeast-3
+  - ap-south-1
+  - ap-southeast-1
+  - ap-southeast-2
+  - ca-central-1
+  - eu-central-1
+  - eu-north-1
+  - eu-west-1
+  - eu-west-2
+  - eu-west-3
+  - sa-east-1
+  - us-east-1
+  - us-east-2
+  - us-west-1
+  - us-west-2
+
+query_prices: >
+    SELECT p.id_instance, p.spot_price, p.price_timestamp
+    FROM price p
+    WHERE p.region = %s AND p.price_timestamp <= %s AND p.price_timestamp > %s
+    ORDER BY p.price_timestamp ASC
+
+query_allregions_prices: >
+  SELECT p.id_instance, p.spot_price, p.price_timestamp
+  FROM price p
+  WHERE p.price_timestamp >= %s AND p.price_timestamp <= %s
+  ORDER BY p.price_timestamp ASC
+
+columns_prices:
+  - id_instance
+  - spot_price
+  - price_timestamp
+
+query_instance_info: >
+  SELECT il.id, il.region, il.av_zone, il.instance_type, aw.instance_family, aw.generation, aw.modifiers, aw."size", 
+          id.vcpu, id.memory, id.architectures, il.product_description, odp.on_demand_price 
+  FROM 
+    instance_locations il
+  JOIN
+    instance_details id ON il.instance_type = id.instance_type
+  JOIN 
+    aws_instance_info aw ON id.instance_type = aw.instance_type
+  LEFT JOIN 
+    on_demand_prices odp ON il.id = odp.id_instance
+  WHERE il.region = %s
+
+columns_instance_info:
+  - id
+  - region
+  - av_zone
+  - instance_type
+  - instance_family
+  - generation
+  - modifiers
+  - size
+  - vcpu
+  - memory
+  - architectures
+  - product_description
+  - on_demand_price
+
+# query: >
+#   SELECT p.id_instance, p.region, p.av_zone, p.instance_type, aw.instance_family, aw.generation, aw.modifiers, aw."size", 
+#          p.vcpu, p.memory, p.architectures, p.product_description, p.spot_price, p.price_timestamp, p.on_demand_price 
+#   FROM price p 
+#   JOIN aws_instance_info aw ON p.instance_type = aw.instance_type 
+#   WHERE p.region = %s AND p.price_timestamp <= %s AND p.price_timestamp > %s
+
+# columns:
+#   - id_instance
+#   - region
+#   - av_zone
+#   - instance_type
+#   - instance_family
+#   - generation
+#   - modifiers
+#   - size
+#   - vcpu
+#   - memory
+#   - architectures
+#   - product_description
+#   - spot_price
+#   - price_timestamp
+#   - on_demand_price

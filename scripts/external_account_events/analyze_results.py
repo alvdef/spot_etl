@@ -13,7 +13,7 @@ BUCKET_NAME = "spots-experiment"
 
 def get_event_timestamp(df, event_name):
     event_df = df[df["Event"] == event_name]
-    return event_df["Timestamp"].iat[0] if not event_df.empty else None
+    return event_df["time"].iat[0] if not event_df.empty else None
 
 
 def stats(key: str, lst: list) -> dict:
@@ -36,7 +36,7 @@ def stats(key: str, lst: list) -> dict:
 
 def load_dataframes() -> Tuple[pd.DataFrame, pd.DataFrame]:
     aws_executor = AWSActionExecutor(region="us-east-1")
-    fleetLaunchDF = pd.DataFrame()
+    fleetEventsDF = pd.DataFrame()
     ec2EventsDF = pd.DataFrame()
     dir = tempfile.mkdtemp(dir="data")
     try:
@@ -49,9 +49,9 @@ def load_dataframes() -> Tuple[pd.DataFrame, pd.DataFrame]:
             try:
                 with open(file, "r") as f:
                     data = json.load(f)
-                    if "FleetId" in data:
-                        fleetLaunchDF = pd.concat(
-                            [fleetLaunchDF, pd.json_normalize(data)], ignore_index=True
+                    if data["resource"] == "fleet":
+                        fleetEventsDF = pd.concat(
+                            [fleetEventsDF, pd.json_normalize(data)], ignore_index=True
                         )
                     else:
                         ec2EventsDF = pd.concat(
@@ -64,12 +64,10 @@ def load_dataframes() -> Tuple[pd.DataFrame, pd.DataFrame]:
     except Exception as e:
         print(f"Error downloading files: {str(e)}")
 
-    fleetLaunchDF["Timestamp"] = pd.to_datetime(fleetLaunchDF["Timestamp"])
-    ec2EventsDF["Timestamp"] = pd.to_datetime(ec2EventsDF["Timestamp"])
-    print(
-        f"Loaded {len(fleetLaunchDF)} fleet launch events and {len(ec2EventsDF)} EC2 events"
-    )
-    return fleetLaunchDF, ec2EventsDF
+    fleetEventsDF["time"] = pd.to_datetime(fleetEventsDF["time"])
+    ec2EventsDF["time"] = pd.to_datetime(ec2EventsDF["time"])
+    print(f"Loaded {len(fleetEventsDF)} fleet events and {len(ec2EventsDF)} EC2 events")
+    return fleetEventsDF, ec2EventsDF
 
 
 def get_instance_metrics(instance_events: pd.DataFrame) -> dict:
@@ -160,12 +158,12 @@ def analyze(experimentDF: pd.DataFrame, instance_ids: list) -> dict:
         }
     except Exception as e:
         print(f"Error in analyze: {e}")
-        return
+        return {}
 
 
 def main():
-    fleetLaunchDF, ec2EventsDF = load_dataframes()
-    fleetLaunchDF.sort_values(by="Timestamp", inplace=True)
+    fleetEventsDF, ec2EventsDF = load_dataframes()
+    fleetEventsDF.sort_values(by="time", inplace=True)
 
     num = 1
     filename = f"eviction_time_analysis_{num}.csv"
@@ -174,11 +172,11 @@ def main():
         filename = f"eviction_time_analysis_{num}.csv"
 
     with open(filename, "a") as f:
-        for fleet in fleetLaunchDF.iterrows():
+        for fleet in fleetEventsDF.iterrows():
             instance_ids = fleet[1]["InstanceIds"]
             instance_type = fleet[1]["InstanceType"]
             availability_zone = fleet[1]["AvailabilityZone"]
-            fleet_launch = fleet[1]["Timestamp"]
+            fleet_launch = fleet[1]["time"]
             vcpus = fleet[1]["NumVCpus"]
 
             experimentDF = ec2EventsDF[ec2EventsDF["InstanceId"].isin(instance_ids)]
@@ -196,7 +194,7 @@ def main():
                 results_df = pd.DataFrame([res])
                 results_df.insert(0, "AvailabilityZone", availability_zone)
                 results_df.insert(1, "InstanceType", instance_type)
-                results_df.insert(2, "Timestamp", fleet_launch)
+                results_df.insert(2, "time", fleet_launch)
                 results_df.insert(2, "NumVCpus", vcpus)
 
                 results_df.to_csv(f, header=f.tell() == 0, index=False)

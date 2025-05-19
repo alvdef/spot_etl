@@ -1,7 +1,7 @@
 import os
 import psycopg2.pool
 from dotenv import load_dotenv
-
+from sshtunnel import SSHTunnelForwarder
 from ..interfaces import AbstractDatabaseManager
 
 MIN_CONNECTIONS = 5
@@ -11,6 +11,7 @@ MAX_CONNECTIONS = 35
 class Psycopg2DatabaseManager(AbstractDatabaseManager):
     _pool = None
     _pooled = None
+    _tunnel = None
 
     @classmethod
     def initialize(cls, pool=True):
@@ -23,11 +24,36 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
                 "user": str(os.getenv("DB_USER")),
                 "password": str(os.getenv("DB_PASSWORD")),
                 "database": str(os.getenv("DB_NAME")),
-                "port": str(os.getenv("DB_PORT")) if os.getenv("DB_PORT") else 5432,
+                "port": int(os.getenv("DB_PORT", "5432")),
             }
+            cls._ssh_params = (
+                {
+                    "ssh_address_or_host": os.getenv("SSH_HOST"),
+                    "ssh_username": os.getenv("SSH_USER"),
+                    "ssh_private_key": os.getenv("SSH_PRIVATE_KEY_PATH"),
+                    "remote_bind_address": (
+                        cls._db_params["host"],
+                        cls._db_params["port"],
+                    ),
+                }
+                if os.getenv("SSH_HOST")
+                else None
+            )
         except Exception as e:
-            print(f"Error loading enviroment variables: {e}")
+            print(f"Error loading environment variables: {e}")
             raise e
+
+        if cls._ssh_params:
+            try:
+                cls._tunnel = SSHTunnelForwarder(**cls._ssh_params)
+                cls._tunnel.start()
+                cls._db_params["host"] = cls._tunnel.local_bind_host
+                cls._db_params["port"] = cls._tunnel.local_bind_port
+
+            except Exception as e:
+                print(f"Error starting SSH tunnel: {e}")
+                raise e
+
         if pool:
             try:
                 cls._pool = psycopg2.pool.ThreadedConnectionPool(
@@ -43,7 +69,6 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             except Exception as e:
                 print(f"Error creating pool: {e}")
                 raise e
-        # cls.setup_model()
 
     @classmethod
     def setup_model(cls):
@@ -98,3 +123,5 @@ class Psycopg2DatabaseManager(AbstractDatabaseManager):
             if not isinstance(cls._pool, psycopg2.pool.ThreadedConnectionPool):
                 raise Exception("DatabaseManager not initialized.")
             cls._pool.closeall()
+        if cls._tunnel:
+            cls._tunnel.stop()

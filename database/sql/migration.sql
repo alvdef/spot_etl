@@ -92,3 +92,36 @@ LEFT JOIN
 
 CREATE UNIQUE INDEX IF NOT EXISTS I_id_spot_eviction_prices ON prices (id_spot_price, id_eviction_risk);  -- Unique index to perform REFRESH VIEW CONCURRENTLY
 CREATE INDEX IF NOT EXISTS I_region_it_pd_prices ON prices (region, instance_type, product_description);
+
+
+ALTER TABLE spot_prices RENAME TO spot_prices_nonpartition;
+
+CREATE TABLE IF NOT EXISTS spot_prices (
+    id                  BIGSERIAL NOT NULL,
+    id_instance         INTEGER NOT NULL,
+    spot_price          FLOAT NOT NULL,
+    price_timestamp     TIMESTAMPTZ NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+
+    primary key (id, price_timestamp),
+
+    CONSTRAINT uq_spot_prices_id_instance_price_timestamp UNIQUE (id_instance, price_timestamp),
+    CONSTRAINT chk_spot_prices_spot_price_positive CHECK (spot_price > 0),
+    CONSTRAINT chk_spot_prices_price_timestamp_current CHECK (price_timestamp <= NOW()),
+	
+    FOREIGN KEY (id_instance) REFERENCES instance_locations(id)
+)PARTITION BY RANGE (price_timestamp);
+
+CREATE INDEX ON spot_prices (id_instance);
+CREATE INDEX ON spot_prices using BRIN (price_timestamp);
+
+SELECT partman.create_parent( p_parent_table => 'public.spot_prices',
+	p_control => 'price_timestamp',
+	p_type => 'native',
+	p_interval=> '1 weeks',
+	p_premake => 37,
+	p_start_partition := '2023-09-25');
+
+
+INSERT INTO spot_prices (id_instance, spot_price, price_timestamp)
+SELECT id_instance, spot_price, price_timestamp
+FROM spot_prices_nonpartition;

@@ -1,4 +1,6 @@
+from datetime import datetime
 from enum import Enum
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel
 
@@ -28,6 +30,11 @@ class InstanceArchitecture(str, Enum):
     X86 = "x86"
 
 
+class ProductDescription(str, Enum):
+    LinuxUNIX = "Linux/UNIX"
+    Windows = "Windows"
+
+
 class ProvisionPlan(BaseModel):
     Region: str
     AvailabilityZone: str
@@ -51,3 +58,41 @@ class EventType(str, Enum):
     launch = "launch"
     rebalance = "rebalance"
     eviction = "eviction"
+
+
+class ProvisionInstanceOrderCriteria(str, Enum):
+    price_performance = "price_performance"
+    total_price = "total_price"
+    vcpu_price = "vcpu_price"
+
+
+class RangeModel(BaseModel):
+    Min: int
+    Max: Optional[int]
+
+
+class FloatRangeModel(BaseModel):
+    Min: float
+    # Max: float
+
+
+class InstanceRequirements(BaseModel):
+    # VCpuCount: Optional[RangeModel] = None
+    # MemoryMiB: Optional[RangeModel] = None
+    MemoryGiBPerVCpu: Optional[FloatRangeModel] = None
+    ExcludedInstanceTypes: Optional[List[str]] = None
+
+    class Config:
+        extra = "allow"
+
+
+class DictInstanceProvision(BaseModel):
+    avg_spot_price: float
+    price_per_vcpu: float
+    performance_ratio: float
+
+
+class InstanceTypesProvision(BaseModel):
+    region: str
+    timestamp: datetime
+    instance_types: Dict[str, DictInstanceProvision]

@@ -5,7 +5,7 @@ from models.index import (
     OnDemandPrice,
     OrderCriteria,
 )
-from .aws import AWSMetrics
+from .aws import CloudwatchMetrics, CloudwatchDimensions, CloudwatchKeyValue
 
 
 all = [
@@ -14,5 +14,7 @@ all = [
     RawSpotPrice,
     OnDemandPrice,
     OrderCriteria,
-    AWSMetrics,
+    CloudwatchMetrics,
+    CloudwatchDimensions,
+    CloudwatchKeyValue,
 ]
